@@ -38,6 +38,9 @@ impl ProxyDatabaseTrait for Fixture {
         let sql = statement.to_string();
         self.statements.lock().unwrap().push(statement.clone());
         if sql.contains("FROM private_source_cutover") {return Ok(vec![ProxyRow::new(BTreeMap::from([("producer_generation".into(),1i64.into())]))]);}
+        // This attendance fixture has no active email recipient. Keep the real
+        // missed-punch emission path and its normal empty-recipient result.
+        if sql.starts_with("SELECT e.user_id FROM employee e JOIN \"user\" u") { return Ok(vec![]); }
         if sql.contains("attendance_punch_policy") { return Ok(vec![]); }
         if sql.starts_with("SELECT work_date, starts_at") {
             let date: NaiveDate = if sql.contains("2026-09-12") || sql.contains("2026-09-11 23:30:00") {
@@ -72,7 +75,7 @@ impl ProxyDatabaseTrait for Fixture {
             }
             return Ok(vec![ProxyRow::new(target.clone())]);
         }
-        if sql.contains("FROM \"attendance\"") {
+        if sql.contains("FROM \"attendance\"") || sql.starts_with("SELECT a.id,a.employee_id FROM attendance a") {
             let rows = self.rows.lock().unwrap();
             return Ok(rows.iter().filter(|r| {
                 let date = value_date(&r["work_date"]);

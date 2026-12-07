@@ -47,6 +47,7 @@ pub struct CelebrationSweepResult {
     pub before_delivery_time: bool,
     /// Remaining wall-clock time at the caller's observation, before settings I/O.
     pub time_until_delivery: Option<std::time::Duration>,
+    pub next_cursor: Option<Uuid>,
 }
 
 #[derive(Debug)]
@@ -247,6 +248,9 @@ pub fn render_event_message(
 async fn load_eligible_employees(
     db: &DatabaseConnection,
     tenant_id: Uuid,
+    business_date: NaiveDate,
+    cursor: Option<Uuid>,
+    settings: &AutomationSettings,
 ) -> KabiPayResult<Vec<EligibleEmployee>> {
     let rows = db
         .query_all(Statement::from_sql_and_values(
@@ -294,8 +298,13 @@ async fn load_eligible_employees(
                 WHERE e.tenant_id = $1
                   AND UPPER(TRIM(e.status)) IN ('ACTIVE','PROBATION','ON_LEAVE')
                   AND e.is_deleted = FALSE
-             ORDER BY e.id"#,
-            vec![tenant_id.into()],
+                  AND ($3::uuid IS NULL OR e.id>$3)
+                  AND (($4 AND (to_char(e.date_of_birth,'MM-DD')=to_char($2::date,'MM-DD')
+                       OR (to_char(e.date_of_birth,'MM-DD')='02-29' AND to_char($2::date,'MM-DD')='02-28' AND extract(month FROM $2::date+1)=3)))
+                   OR ($5 AND extract(year FROM e.date_of_joining)<extract(year FROM $2::date) AND (to_char(e.date_of_joining,'MM-DD')=to_char($2::date,'MM-DD')
+                       OR (to_char(e.date_of_joining,'MM-DD')='02-29' AND to_char($2::date,'MM-DD')='02-28' AND extract(month FROM $2::date+1)=3))))
+             ORDER BY e.id LIMIT 50"#,
+            vec![tenant_id.into(),business_date.into(),cursor.into(),settings.birthday_enabled.into(),settings.work_anniversary_enabled.into()],
         ))
         .await
         .map_err(KabiPayError::from)?;
@@ -441,6 +450,13 @@ pub async fn process_due_celebrations(
     business_date: NaiveDate,
     current_local_time: NaiveTime,
 ) -> KabiPayResult<CelebrationSweepResult> {
+    process_due_celebrations_batch(db,tenant_id,business_date,current_local_time,None).await
+}
+
+/// Bounded due employees; occurrence claims remain authoritative per recipient.
+pub async fn process_due_celebrations_batch(
+    db:&DatabaseConnection,tenant_id:Uuid,business_date:NaiveDate,current_local_time:NaiveTime,cursor:Option<Uuid>,
+)->KabiPayResult<CelebrationSweepResult> {
     let settings = load_automation_settings(db, tenant_id).await?;
     if !delivery_time_reached(current_local_time, settings.delivery_local_time) {
         return Ok(CelebrationSweepResult {
@@ -450,13 +466,14 @@ pub async fn process_due_celebrations(
         });
     }
 
-    let employees = load_eligible_employees(db, tenant_id).await?;
+    let employees = load_eligible_employees(db, tenant_id,business_date,cursor,&settings).await?;
     let company_users = if settings.company_sharing_enabled {
         load_company_notification_users(db, tenant_id).await?
     } else {
         Vec::new()
     };
     let mut result = CelebrationSweepResult::default();
+    if employees.len()==50 {result.next_cursor=employees.last().map(|employee|employee.employee_id);}
 
     for employee in employees {
         let events = [

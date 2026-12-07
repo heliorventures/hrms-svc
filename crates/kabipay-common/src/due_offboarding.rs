@@ -12,9 +12,12 @@ use crate::{KabiPayError, KabiPayResult};
 
 const DEFAULT_BATCH_SIZE: u64 = 100;
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Default, Clone, Copy, Eq, PartialEq)]
 pub struct DueOffboardingResult {
     pub processed: u64,
+    pub failed: u64,
+    pub permanent_failure: bool,
+    pub next_cursor: Option<Uuid>,
 }
 
 /// Performs the full offboarding state transition using only the supplied transaction.
@@ -124,6 +127,13 @@ pub async fn process_due_separations(
     tenant_id: Uuid,
     business_date: NaiveDate,
 ) -> KabiPayResult<DueOffboardingResult> {
+    process_due_separations_batch(tenant_db,tenant_id,business_date,None).await
+}
+
+/// A durable UUID keyset bounds retries independently of a failing early row.
+pub async fn process_due_separations_batch(
+    tenant_db:&DatabaseConnection,tenant_id:Uuid,business_date:NaiveDate,cursor:Option<Uuid>,
+) -> KabiPayResult<DueOffboardingResult> {
     let rows = tenant_db
         .query_all(Statement::from_sql_and_values(
             DbBackend::Postgres,
@@ -133,33 +143,44 @@ pub async fn process_due_separations(
                  AND status = 'APPROVED'
                  AND last_working_date <= $2
                  AND offboarded_at IS NULL
-               ORDER BY last_working_date, id
+                 AND ($4::uuid IS NULL OR id>$4)
+               ORDER BY id
                LIMIT $3"#,
             vec![
                 tenant_id.into(),
                 business_date.into(),
                 DEFAULT_BATCH_SIZE.into(),
+                cursor.into(),
             ],
         ))
         .await?;
 
-    let mut processed = 0;
+    let full=rows.len() as u64==DEFAULT_BATCH_SIZE;
+    let mut result=DueOffboardingResult::default();
     for row in rows {
         let separation_id: Uuid = row.try_get("", "id")?;
+        if full {result.next_cursor=Some(separation_id);}
         let txn = tenant_db.begin().await?;
-        let did_process = offboard_approved_separation_in_transaction(
+        let attempt = offboard_approved_separation_in_transaction(
             &txn,
             tenant_id,
             separation_id,
             business_date,
             Utc::now(),
         )
-        .await?;
-        txn.commit().await?;
-        processed += u64::from(did_process);
+        .await;
+        match attempt {
+            Ok(did_process)=>{txn.commit().await?;result.processed+=u64::from(did_process);},
+            Err(error)=>{
+                txn.rollback().await?;
+                result.failed+=1;
+                result.permanent_failure |= crate::maintenance_failure::permanent_database_fault(&error);
+                tracing::warn!(code=error.code(),"due employee offboarding will retry");
+            },
+        }
     }
 
-    Ok(DueOffboardingResult { processed })
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -168,7 +189,7 @@ mod tests {
 
     #[test]
     fn result_count_only_tracks_winning_transitions() {
-        let result = DueOffboardingResult { processed: 0 };
+        let result = DueOffboardingResult::default();
         assert_eq!(result.processed, 0);
     }
 }

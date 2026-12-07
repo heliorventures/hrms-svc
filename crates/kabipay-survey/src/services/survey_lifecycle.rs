@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use kabipay_common::{KabiPayError, KabiPayResult};
 use kabipay_db_entities::tenant::d0076_anonymous_surveys::survey;
-use sea_orm::{ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder, QuerySelect, DbBackend, Statement, TransactionTrait};
+use sea_orm::{ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, QueryFilter, QuerySelect, DbBackend, Statement, TransactionTrait};
 use uuid::Uuid;
 
 use crate::resolvers::types::SurveyManagementEventDto;
@@ -160,27 +160,32 @@ pub(crate) async fn record_transition_failure(db: &DatabaseConnection, tenant_id
 }
 
 #[derive(Default, Debug)]
-pub struct SurveySweepResult { pub opened: usize, pub closed: usize, pub failed: usize }
+pub struct SurveySweepResult { pub opened: usize, pub closed: usize, pub failed: usize, pub permanent_failure: bool, pub next_cursor: Option<Uuid> }
 
 /// Called by the tenant worker only after current survey-module entitlement succeeds.
 /// Keyset pages prevent unchanged/open or failing surveys from starving later due work.
 pub async fn process_due_surveys(db: &DatabaseConnection, tenant_id: Uuid) -> KabiPayResult<SurveySweepResult> {
+    process_due_surveys_batch(db,tenant_id,None).await
+}
+
+/// One bounded, due-only keyset page. The durable scheduler retains the cursor;
+/// failed rows are retried on the next pass without starving higher IDs.
+pub async fn process_due_surveys_batch(db: &DatabaseConnection, tenant_id: Uuid, cursor: Option<Uuid>) -> KabiPayResult<SurveySweepResult> {
     let mut result = SurveySweepResult::default();
-    let mut cursor: Option<Uuid> = None;
-    loop {
-        let mut query = survey::Entity::find().filter(survey::Column::TenantId.eq(tenant_id)).filter(survey::Column::Status.eq("PUBLISHED"));
-        if let Some(cursor) = cursor { query = query.filter(survey::Column::Id.gt(cursor)); }
-        let ids = query.order_by_asc(survey::Column::Id).limit(100).select_only().column(survey::Column::Id).into_tuple::<Uuid>().all(db).await?;
-        if ids.is_empty() { break; }
-        cursor = ids.last().copied();
+        let ids = db.query_all(Statement::from_sql_and_values(DbBackend::Postgres,
+            "SELECT s.id FROM survey s WHERE s.tenant_id=$1 AND s.status='PUBLISHED' AND ($2::uuid IS NULL OR s.id>$2) AND (s.closes_at<=clock_timestamp() OR ((s.opens_at IS NULL OR s.opens_at<=clock_timestamp()) AND NOT EXISTS(SELECT 1 FROM private_survey_execution_state e WHERE e.tenant_id=s.tenant_id AND e.survey_id=s.id AND e.opened_at IS NOT NULL))) ORDER BY s.id LIMIT 100",
+            [tenant_id.into(),cursor.into()])).await?;
         let page_len = ids.len();
-        for survey_id in ids {
+        for row in ids {
+            let survey_id:Uuid=row.try_get("","id")?;
+            if page_len==100 { result.next_cursor=Some(survey_id); }
             match process_survey_with_clock(db, tenant_id, survey_id, Utc::now).await {
                 Ok(Some(ManagementAction::Opened)) => result.opened += 1,
                 Ok(Some(ManagementAction::AutomaticallyClosed)) => result.closed += 1,
                 Ok(_) => {}
                 Err(error) => {
                     result.failed += 1;
+                    result.permanent_failure |= kabipay_common::maintenance_failure::permanent_database_fault(&error);
                     tracing::error!(%tenant_id, %survey_id, code = error.code(), "scheduled survey transition failed; will retry");
                     if let Err(error) = record_transition_failure(db, tenant_id, survey_id).await {
                         tracing::error!(%tenant_id, %survey_id, code = error.code(), "survey transition exception recording failed");
@@ -188,8 +193,6 @@ pub async fn process_due_surveys(db: &DatabaseConnection, tenant_id: Uuid) -> Ka
                 }
             }
         }
-        if page_len < 100 { break; }
-    }
     Ok(result)
 }
 

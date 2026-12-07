@@ -3,6 +3,7 @@ import {Kafka,logLevel} from 'kafkajs';
 import pg from 'pg';
 import {processConsumerRecord,consumerGroup} from './consumers.mjs';
 import {ProjectionStore} from './store.mjs';
+import {metadataPoolLimit} from './metadata-pool.mjs';
 import {ClickHouseHistory} from './history.mjs';
 import {diagnosticsFromEnvironment} from './diagnostics.mjs';
 import {parseBarrier} from './capture.mjs';
@@ -24,7 +25,7 @@ const kafka=new Kafka({clientId:'organization-projections',brokers:required('KAF
   logLevel:logLevel.NOTHING,retry:{retries:bounded('KAFKA_RETRIES',8,1,20),initialRetryTime:bounded('KAFKA_RETRY_INITIAL_MS',300,100,10000),maxRetryTime:bounded('KAFKA_RETRY_MAX_MS',30000,1000,60000)}});
 // Never accept tenant DB connection strings. This credential has only projection
 // table privileges in the organization metadata database (see grants.sql).
-const pool=new pg.Pool({connectionString:required('ORGANIZATION_METADATA_DATABASE_URL'),max:4,
+const pool=new pg.Pool({connectionString:required('ORGANIZATION_METADATA_DATABASE_URL'),max:metadataPoolLimit(),
   ssl:isolated?false:{ca:readFileSync(required('POSTGRES_CA_FILE'),'utf8'),rejectUnauthorized:true},statement_timeout:30000});
 const store=new ProjectionStore(pool);
 const diagnostics=diagnosticsFromEnvironment();

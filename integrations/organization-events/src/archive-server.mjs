@@ -1,8 +1,9 @@
 import {readFileSync} from 'node:fs';import {createServer as httpsServer} from 'node:https';import {createServer as httpServer} from 'node:http';import pg from 'pg';
 import {ServiceProofVerifier} from './service-proof.mjs';import {EncryptedArchive} from './archive.mjs';import {ClickHouseHistory} from './history.mjs';import {archiveHandler} from './archive-http.mjs';
+import {metadataPoolLimit} from './metadata-pool.mjs';
 const required=k=>{if(!process.env[k])throw Error(`MISSING_${k}`);return process.env[k];};const isolated=process.env.ALLOW_ISOLATED_PLAINTEXT==='true';
 const entries=JSON.parse(required('KABIPAY_SERVICE_TRUST_KEYS')).map(e=>({...e,public_pem:readFileSync(e.public_key_file,'utf8')}));
-const proof=new ServiceProofVerifier(entries);const pool=new pg.Pool({connectionString:required('ORGANIZATION_METADATA_DATABASE_URL'),max:4,ssl:isolated?false:{ca:readFileSync(required('POSTGRES_CA_FILE'),'utf8'),rejectUnauthorized:true},statement_timeout:30000});
+const proof=new ServiceProofVerifier(entries);const pool=new pg.Pool({connectionString:required('ORGANIZATION_METADATA_DATABASE_URL'),max:metadataPoolLimit(),ssl:isolated?false:{ca:readFileSync(required('POSTGRES_CA_FILE'),'utf8'),rejectUnauthorized:true},statement_timeout:30000});
 const readKeys=Object.fromEntries(Object.entries(JSON.parse(process.env.ORGANIZATION_ARCHIVE_READ_KEYS??'{}')).map(([version,path])=>[version,readFileSync(path)]));
 const archive=new EncryptedArchive({root:required('ORGANIZATION_ARCHIVE_ROOT'),keyVersion:required('ORGANIZATION_ARCHIVE_KEY_VERSION'),key:readFileSync(required('ORGANIZATION_ARCHIVE_KEY_FILE')),readKeys});const history=new ClickHouseHistory({url:required('CLICKHOUSE_URL'),user:required('CLICKHOUSE_USER'),password:required('CLICKHOUSE_PASSWORD')});
 const bindings=JSON.parse(readFileSync(required('ARCHIVE_BINDINGS_FILE'),'utf8'));

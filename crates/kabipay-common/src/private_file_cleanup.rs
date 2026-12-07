@@ -515,12 +515,15 @@ fn cleanup_claim_update_applied(rows_affected: u64) -> KabiPayResult<bool> {
 
 /// Process up to `limit` cleanup tombstones for one tenant. Logs contain only task IDs and
 /// allowlisted failure classes; storage coordinates and raw provider errors are never logged.
+#[derive(Debug,Default)]
+pub struct CleanupBatchResult {pub processed:usize,pub failed:usize}
+
 pub async fn process_private_file_cleanup_tasks(
     db: &DatabaseConnection,
     tenant_id: Uuid,
     limit: usize,
-) -> KabiPayResult<usize> {
-    let mut processed = 0;
+) -> KabiPayResult<CleanupBatchResult> {
+    let mut result=CleanupBatchResult::default();
     for _ in 0..limit.clamp(1, 100) {
         let Some(task) = claim_due_task(db, tenant_id).await? else {
             break;
@@ -528,6 +531,7 @@ pub async fn process_private_file_cleanup_tasks(
         let claim_applied = match delete_physical_object(tenant_id, &task).await {
             Ok(()) => complete_task(db, &task).await?,
             Err(error_class) => {
+                result.failed+=1;
                 tracing::warn!(
                     tenant_id = %tenant_id,
                     cleanup_task_id = %task.id,
@@ -538,15 +542,16 @@ pub async fn process_private_file_cleanup_tasks(
             }
         };
         if !claim_applied {
+            result.failed+=1;
             tracing::warn!(
                 tenant_id = %tenant_id,
                 cleanup_task_id = %task.id,
                 "private file cleanup claim ownership was lost before the result was recorded"
             );
         }
-        processed += 1;
+        result.processed+=1;
     }
-    Ok(processed)
+    Ok(result)
 }
 
 /// Durably tombstone expired, unclaimed company-document upload stages. The stage and

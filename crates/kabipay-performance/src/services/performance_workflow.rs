@@ -30,15 +30,42 @@ pub struct PerformanceCycleSweepResult {
     pub participants_created: u64,
     pub stages_advanced: usize,
     pub stages_blocked: usize,
+    pub failed: usize,
+    pub permanent_failure: bool,
+    pub next_cursor: Option<Uuid>,
 }
 
 pub async fn process_due_performance_stage_deadlines(
     db: &DatabaseConnection, metadata: &DatabaseConnection, tenant_id: Uuid, business_date: NaiveDate,
 ) -> KabiPayResult<PerformanceCycleSweepResult> {
+    process_due_performance_stage_deadlines_batch(db,metadata,tenant_id,business_date,None).await
+}
+
+pub async fn process_due_performance_stage_deadlines_batch(
+    db: &DatabaseConnection, metadata: &DatabaseConnection, tenant_id: Uuid, business_date: NaiveDate, cursor: Option<Uuid>,
+) -> KabiPayResult<PerformanceCycleSweepResult> {
     let rows = db.query_all(Statement::from_sql_and_values(DatabaseBackend::Postgres,
-        "SELECT id FROM review_cycle WHERE tenant_id=$1 AND status='ACTIVE' AND performance_program_id IS NOT NULL AND CASE current_stage WHEN 'GOAL_SETTING' THEN goal_setting_due_date WHEN 'SELF_REVIEW' THEN self_review_due_date WHEN 'MANAGER_REVIEW' THEN manager_review_due_date WHEN 'HR_CALIBRATION' THEN calibration_due_date WHEN 'EMPLOYEE_ACKNOWLEDGEMENT' THEN acknowledgement_due_date ELSE NULL END <= $2 ORDER BY id", [tenant_id.into(),business_date.into()])).await?;
+        "SELECT id FROM review_cycle WHERE tenant_id=$1 AND status='ACTIVE' AND performance_program_id IS NOT NULL AND ($3::uuid IS NULL OR id>$3) AND CASE current_stage WHEN 'GOAL_SETTING' THEN goal_setting_due_date WHEN 'SELF_REVIEW' THEN self_review_due_date WHEN 'MANAGER_REVIEW' THEN manager_review_due_date WHEN 'HR_CALIBRATION' THEN calibration_due_date WHEN 'EMPLOYEE_ACKNOWLEDGEMENT' THEN acknowledgement_due_date ELSE NULL END <= $2 ORDER BY id LIMIT 50", [tenant_id.into(),business_date.into(),cursor.into()])).await?;
     let mut result=PerformanceCycleSweepResult::default();
-    for row in rows { let cycle_id:Uuid=row.try_get("","id")?; let txn=db.begin().await?; match performance_administration::advance_due_cycle(&txn,metadata,tenant_id,cycle_id,business_date).await { Ok(outcome) => { txn.commit().await?; if outcome == "BLOCKED" { result.stages_blocked += 1; } else if outcome != "NOT_DUE" { result.stages_advanced += 1; } }, Err(_) => { txn.rollback().await?; result.stages_blocked += 1; } } }
+    let full=rows.len()==50;
+    for row in rows {
+        let cycle_id:Uuid=row.try_get("","id")?;
+        if full {result.next_cursor=Some(cycle_id);}
+        let txn=db.begin().await?;
+        match performance_administration::advance_due_cycle(&txn,metadata,tenant_id,cycle_id,business_date).await {
+            Ok(outcome)=>{
+                txn.commit().await?;
+                if outcome=="BLOCKED" {result.stages_blocked+=1;}
+                else if outcome!="NOT_DUE" {result.stages_advanced+=1;}
+            },
+            Err(error)=>{
+                txn.rollback().await?;
+                result.permanent_failure |= kabipay_common::maintenance_failure::permanent_database_fault(&error);
+                tracing::warn!(code=error.code(),"scheduled performance stage will retry");
+                result.failed+=1;
+            },
+        }
+    }
     Ok(result)
 }
 
@@ -58,15 +85,21 @@ pub async fn process_due_performance_cycles(
     tenant_id: Uuid,
     business_date: NaiveDate,
 ) -> KabiPayResult<PerformanceCycleSweepResult> {
-    let programs = performance_program::Entity::find()
-        .filter(performance_program::Column::TenantId.eq(tenant_id))
-        .filter(performance_program::Column::Status.eq("ACTIVE"))
-        .filter(performance_program::Column::AnchorDate.lte(business_date))
-        .order_by_asc(performance_program::Column::Id)
-        .all(db)
-        .await?;
+    process_due_performance_cycles_batch(db,metadata,tenant_id,business_date,None).await
+}
+
+pub async fn process_due_performance_cycles_batch(
+    db: &DatabaseConnection,metadata: &DatabaseConnection,tenant_id: Uuid,business_date: NaiveDate,cursor: Option<Uuid>,
+) -> KabiPayResult<PerformanceCycleSweepResult> {
+    // Exclude periods already committed in the bounded candidate query. The
+    // unique (program,period) key remains the concurrent launch authority.
+    let programs=performance_program::Entity::find().from_raw_sql(Statement::from_sql_and_values(DatabaseBackend::Postgres,
+        "SELECT p.* FROM performance_program p WHERE p.tenant_id=$1 AND p.status='ACTIVE' AND p.anchor_date<=$2 AND ($3::uuid IS NULL OR p.id>$3) AND p.cadence IN('MONTHLY','QUARTERLY','YEARLY') AND NOT EXISTS(SELECT 1 FROM review_cycle c WHERE c.tenant_id=p.tenant_id AND c.performance_program_id=p.id AND c.period_key=CASE p.cadence WHEN 'MONTHLY' THEN to_char($2::date,'YYYY-MM') WHEN 'QUARTERLY' THEN to_char($2::date,'YYYY')||'-Q'||extract(quarter FROM $2::date)::text WHEN 'YEARLY' THEN to_char($2::date,'YYYY') END) ORDER BY p.id LIMIT 25",
+        [tenant_id.into(),business_date.into(),cursor.into()])).all(db).await?;
     let mut result = PerformanceCycleSweepResult::default();
+    let full=programs.len()==25;
     for program in programs {
+        if full {result.next_cursor=Some(program.id);}
         result.programs_checked += 1;
         let Some(cadence) = cadence(&program.cadence) else { continue };
         let Some(period) = performance_lifecycle::period_for_scheduled_date(cadence, business_date) else { continue };

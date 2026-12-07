@@ -2,7 +2,7 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use kabipay_common::{tenant_business_clock::TenantBusinessClock, KabiPayError, KabiPayResult};
 use kabipay_db_entities::tenant::d0010_time_shift_roster::attendance;
-use sea_orm::{ColumnTrait, ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Statement, TransactionTrait};
+use sea_orm::{ColumnTrait, ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, EntityTrait, QueryFilter, Statement, TransactionTrait};
 use uuid::Uuid;
 use super::{attendance_day::{self, AttendanceDayWindow}, attendance_regularization_service::lock_employee_dates};
 
@@ -102,38 +102,58 @@ pub(crate) async fn expire_employee(
 }
 
 #[derive(Debug, Default)]
-pub struct ExpirySweepResult { pub expired: u64, pub failed: u64 }
+pub struct ExpirySweepResult { pub expired: u64, pub failed: u64, pub permanent_failure: bool, pub next_cursor: Option<Uuid> }
 
 /// Bounded, retryable worker sweep. Caller must hold ATTENDANCE entitlement.
 pub async fn sweep_expired_attendance(
     db: &DatabaseConnection, tenant_id: Uuid, clock: TenantBusinessClock, limit: u64,
 ) -> KabiPayResult<ExpirySweepResult> {
-    sweep_with_clock(db, tenant_id, clock, limit, Utc::now).await
+    sweep_expired_attendance_batch(db,tenant_id,clock,limit,None).await
 }
 
+pub async fn sweep_expired_attendance_batch(
+    db:&DatabaseConnection,tenant_id:Uuid,clock:TenantBusinessClock,limit:u64,cursor:Option<Uuid>,
+)->KabiPayResult<ExpirySweepResult> {
+    sweep_batch_with_clock(db,tenant_id,clock,limit,cursor,Utc::now).await
+}
+
+#[cfg(test)]
 async fn sweep_with_clock(
     db: &DatabaseConnection, tenant_id: Uuid, clock: TenantBusinessClock, limit: u64,
-    mut now: impl FnMut() -> DateTime<Utc>,
+    now: impl FnMut() -> DateTime<Utc>,
 ) -> KabiPayResult<ExpirySweepResult> {
-    let candidates = open_rows(db, tenant_id, None)
-        .order_by_asc(attendance::Column::WorkDate).order_by_asc(attendance::Column::Id)
-        .limit(limit.clamp(1, 100)).all(db).await?;
+    sweep_batch_with_clock(db,tenant_id,clock,limit,None,now).await
+}
+
+async fn sweep_batch_with_clock(
+    db:&DatabaseConnection,tenant_id:Uuid,clock:TenantBusinessClock,limit:u64,cursor:Option<Uuid>,
+    mut now:impl FnMut()->DateTime<Utc>,
+)->KabiPayResult<ExpirySweepResult> {
+    let limit=limit.clamp(1,100);
+    let candidates=db.query_all(Statement::from_sql_and_values(DbBackend::Postgres,
+        "SELECT a.id,a.employee_id FROM attendance a LEFT JOIN attendance_day_window w ON w.tenant_id=a.tenant_id AND w.work_date=a.work_date WHERE a.tenant_id=$1 AND a.status='OPEN' AND a.check_out_at IS NULL AND a.check_out_time IS NULL AND ($2::uuid IS NULL OR a.id>$2) AND (w.ends_at IS NULL OR w.ends_at<=$3) ORDER BY a.id LIMIT $4",
+        vec![tenant_id.into(),cursor.into(),now().into(),limit.into()])).await?;
     let mut result = ExpirySweepResult::default();
+    let full=candidates.len() as u64==limit;
     for candidate in candidates {
+        let id:Uuid=candidate.try_get("","id")?;
+        let employee_id:Uuid=candidate.try_get("","employee_id")?;
+        if full {result.next_cursor=Some(id);}
         let txn = db.begin().await?;
         let attempt = async {
             attendance_day::lock_policy(&txn, tenant_id).await?;
             // Re-read all OPEN dates while serialized with punches/corrections.
-            let rows = open_rows(&txn, tenant_id, Some(candidate.employee_id)).all(&txn).await?;
+            let rows = open_rows(&txn, tenant_id, Some(employee_id)).all(&txn).await?;
             let dates: Vec<_> = rows.iter().map(|r| r.work_date).collect();
-            lock_employee_dates(&txn, tenant_id, candidate.employee_id, &dates).await?;
-            expire_employee(&txn, tenant_id, candidate.employee_id, clock, now()).await
+            lock_employee_dates(&txn, tenant_id, employee_id, &dates).await?;
+            expire_employee(&txn, tenant_id, employee_id, clock, now()).await
         }.await;
         match attempt {
             Ok(count) => { txn.commit().await?; result.expired += count; }
             Err(error) => {
                 txn.rollback().await?;
                 result.failed += 1;
+                result.permanent_failure |= kabipay_common::maintenance_failure::permanent_database_fault(&error);
                 tracing::warn!(code = error.code(), "attendance expiry will retry");
             }
         }

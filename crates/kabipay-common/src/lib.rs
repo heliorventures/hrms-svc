@@ -36,6 +36,7 @@ pub mod organization_http;
 pub mod pagination;
 pub mod password;
 pub mod private_file_cleanup;
+pub mod maintenance_failure;
 pub mod private_file_reader;
 pub mod private_events;
 pub mod subgraph;
