@@ -66,6 +66,7 @@ async fn health_is_live_before_initialization_and_business_is_gated_across_recov
 #[test]
 fn configuration_and_retry_limits_are_strict_and_bounded() {
     let cfg = LifecycleConfig::from_lookup(|_| None).unwrap();
+    assert_eq!(cfg.probe_interval, Duration::from_secs(30));
     assert!(cfg.retry_delay(30, 1000) <= cfg.retry_max);
     for value in ["0", "1", "-1", "2garbage", "300001"] {
         assert!(LifecycleConfig::from_lookup(|key| {
@@ -76,6 +77,26 @@ fn configuration_and_retry_limits_are_strict_and_bounded() {
             }
         })
         .is_err());
+    }
+}
+
+#[test]
+fn dependency_probe_overrides_remain_strict_and_bounded() {
+    for (raw, expected) in [("250", 250), ("5000", 5000), ("300000", 300000)] {
+        let cfg = LifecycleConfig::from_lookup(|key| {
+            (key == "KABIPAY_DEPENDENCY_PROBE_INTERVAL_MS").then(|| raw.into())
+        })
+        .unwrap();
+        assert_eq!(cfg.probe_interval, Duration::from_millis(expected));
+    }
+    for raw in ["", "249", "300001", "-1", "+5000", "5000ms", " 5000"] {
+        assert!(
+            LifecycleConfig::from_lookup(|key| {
+                (key == "KABIPAY_DEPENDENCY_PROBE_INTERVAL_MS").then(|| raw.into())
+            })
+            .is_err(),
+            "accepted probe interval {raw:?}"
+        );
     }
 }
 

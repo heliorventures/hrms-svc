@@ -1,5 +1,6 @@
 //! One durable admission per company, independently of domain reconciliation.
 use crate::{
+    maintenance_policy::{MaintenancePolicy, NONURGENT_RECONCILE_SECONDS},
     notification_failure, schedule_policy,
     schedule_store::{self, Claim},
 };
@@ -9,7 +10,10 @@ use kabipay_common::entitlements::Entitlements;
 use kabipay_common::tenant_business_clock::TenantBusinessClock;
 use kabipay_common::{KabiPayError, KabiPayResult};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use uuid::Uuid;
 
 #[cfg(test)]
@@ -69,8 +73,11 @@ pub(crate) async fn run_company(
     cache: TenantDbCache,
     fallback: TenantDbConfig,
     notification_interval: Duration,
+    policy: Arc<MaintenancePolicy>,
 ) -> KabiPayResult<()> {
-    let Some(claim) = schedule_store::claim(&discovery, tid).await? else {
+    let Some(claim) =
+        schedule_store::claim_enabled(&discovery, tid, &policy.enabled_jobs()).await?
+    else {
         return Ok(());
     };
     // The claim statement has committed before current binding/admission and
@@ -123,6 +130,16 @@ pub(crate) async fn run_company(
             None,
         ),
     };
+    // Anchor UTC to the database admission clock plus monotonic elapsed work,
+    // independent of host wall-clock skew. A successful completion schedules a
+    // single future slot; exact domain deadlines and concurrent wakes win in SQL.
+    let reconciliation_due = if outcome == "SUCCEEDED" && !hold && cursor.is_none() && seconds > 0 {
+        policy
+            .next_reconciliation(&claim.job, claim.completion_reference()?)
+            .map_err(KabiPayError::Validation)?
+    } else {
+        None
+    };
     let recorded = schedule_store::acknowledge(
         &discovery,
         tid,
@@ -132,6 +149,7 @@ pub(crate) async fn run_company(
         hold,
         cursor,
         if outcome == "SUCCEEDED" { hint } else { None },
+        reconciliation_due,
     )
     .await?;
     tracing::info!(%tid,job=%claim.job,outcome,recorded,"maintenance admission completed");
@@ -292,7 +310,7 @@ async fn dispatch(
                 .ok_or_else(|| KabiPayError::Validation("business date out of range".into()))?;
             let midnight = clock.to_utc(tomorrow, NaiveTime::MIN)?;
             Ok(Outcome::page(
-                hint_seconds(Some(midnight), 300),
+                hint_seconds(Some(midnight), NONURGENT_RECONCILE_SECONDS),
                 result.failed > 0,
                 result.permanent_failure,
                 result.next_cursor,
@@ -308,14 +326,14 @@ async fn dispatch(
             Ok(Outcome::idle(if count >= 25 {
                 0
             } else {
-                hint_seconds(hint, 300)
+                hint_seconds(hint, NONURGENT_RECONCILE_SECONDS)
             })
             .hint(hint))
         }
         "video_upload_expiry" => {
             kabipay_notification::services::announcement_video::sweep_expired(db, tid, 25).await?;
             let hint=due_hint(db,tid,"SELECT min(expires_at+interval '10 minutes') AS due FROM announcement_video_stage WHERE tenant_id=$1 AND claimed_announcement_id IS NULL").await?;
-            Ok(Outcome::idle(hint_seconds(hint, 300)).hint(hint))
+            Ok(Outcome::idle(hint_seconds(hint, NONURGENT_RECONCILE_SECONDS)).hint(hint))
         }
         "private_file_cleanup" => {
             let result = kabipay_common::private_file_cleanup::process_private_file_cleanup_tasks(

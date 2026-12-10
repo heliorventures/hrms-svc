@@ -1,7 +1,9 @@
 //! Source-owned business maintenance, independently deployed from transport delivery.
+mod maintenance_policy;
 mod migrate_legacy;
 mod notification_failure;
 mod notification_schedule;
+mod reconciliation_cron;
 mod schedule;
 mod schedule_policy;
 mod schedule_store;
@@ -13,19 +15,22 @@ use kabipay_common::load_dotenv;
 use kabipay_common::subgraph::{ops_dsn_from_env, tenant_db_config_from_env};
 use kabipay_common::telemetry::init_tracing;
 use kabipay_db_entities::ops::tenant_database;
-use sea_orm::{
-    ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend, EntityTrait, QueryFilter,
-    Statement,
-};
+use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter};
 use std::{
     collections::{HashMap, HashSet},
+    sync::Arc,
     time::{Duration, Instant},
 };
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
 fn poll_interval() -> anyhow::Result<Duration> {
-    let raw = std::env::var("KABIPAY_TENANT_MAINTENANCE_POLL_MS").unwrap_or_else(|_| "1000".into());
+    let raw = std::env::var("KABIPAY_TENANT_MAINTENANCE_POLL_MS").ok();
+    parse_poll_interval(raw.as_deref())
+}
+
+fn parse_poll_interval(raw: Option<&str>) -> anyhow::Result<Duration> {
+    let raw = raw.unwrap_or("5000");
     let milliseconds = raw
         .parse::<u64>()
         .context("invalid KABIPAY_TENANT_MAINTENANCE_POLL_MS")?;
@@ -77,6 +82,25 @@ fn operator_tenants(
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     load_dotenv();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let policy =
+        Arc::new(maintenance_policy::MaintenancePolicy::from_env().map_err(anyhow::Error::msg)?);
+    let interval = poll_interval()?;
+    let notification_interval = notification_schedule::interval(
+        std::env::var("KABIPAY_NOTIFICATION_SWEEP_SECONDS")
+            .ok()
+            .as_deref(),
+    )
+    .map_err(anyhow::Error::msg)?;
+    if args.as_slice() == ["--list-maintenance-jobs"] {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(
+                &policy.inventory(notification_interval.as_secs(), interval.as_millis())
+            )?
+        );
+        return Ok(());
+    }
     init_tracing("kabipay-tenant-maintenance");
     let cache = TenantDbCache::from_env()?;
     anyhow::ensure!(
@@ -84,7 +108,6 @@ async fn main() -> anyhow::Result<()> {
         "Tenant maintenance requires configured company sources"
     );
     let dsn = ops_dsn_from_env();
-    let args: Vec<String> = std::env::args().skip(1).collect();
     let lifecycle = kabipay_common::service_lifecycle::LifecycleConfig::from_env()?;
     let ops_db = if args.is_empty() {
         kabipay_common::db::availability::connect_validated(&dsn, &cache, &lifecycle).await?
@@ -130,19 +153,13 @@ async fn main() -> anyhow::Result<()> {
         }
         return Ok(());
     }
-    let interval = poll_interval()?;
-    let notification_interval = notification_schedule::interval(
-        std::env::var("KABIPAY_NOTIFICATION_SWEEP_SECONDS")
-            .ok()
-            .as_deref(),
-    )
-    .map_err(anyhow::Error::msg)?;
+    tracing::info!(effective_policy = %policy.inventory(notification_interval.as_secs(), interval.as_millis()), "validated maintenance policy");
     tracing::info!(
         poll_ms = interval.as_millis(),
         offboarding_reconcile_seconds = 5,
         survey_reconcile_seconds = 5,
         attendance_reconcile_seconds = 60,
-        performance_upload_reconcile_seconds = 300,
+        performance_upload_reconcile_seconds = maintenance_policy::NONURGENT_RECONCILE_SECONDS,
         "durable tenant maintenance started; migration 0133 required"
     );
     let check = kabipay_common::db::availability::database_check(ops_db.clone(), cache.clone());
@@ -192,10 +209,8 @@ async fn main() -> anyhow::Result<()> {
                     schedule_store::verify(&db, tid).await.with_context(|| {
                         format!("maintenance capability verification failed for configured company {tid}")
                     })?;
-                    // Re-derive hints on startup/reactivation. Preserve holds,
-                    // active leases, wake generations and previous outcomes.
-                    db.execute(Statement::from_sql_and_values(DbBackend::Postgres,
-                        "UPDATE maintenance_schedule SET next_due_at=LEAST(next_due_at,clock_timestamp()) WHERE tenant_id=$1",[tid.into()])).await?;
+                    // Persisted deadlines and source wakes already admit overdue
+                    // work. Restart must not erase retry backoff or cron slots.
                     handles.insert(tid, db);
                     order.push(tid);
                 }
@@ -218,12 +233,21 @@ async fn main() -> anyhow::Result<()> {
             let ops = ops_db.clone();
             let cache = cache.clone();
             let fallback = fallback.clone();
+            let policy = policy.clone();
             *running.entry(tid).or_default() += 1;
             tasks.spawn(async move {
                 (
                     tid,
-                    schedule::run_company(tid, db, ops, cache, fallback, notification_interval)
-                        .await,
+                    schedule::run_company(
+                        tid,
+                        db,
+                        ops,
+                        cache,
+                        fallback,
+                        notification_interval,
+                        policy,
+                    )
+                    .await,
                 )
             });
         }
@@ -238,6 +262,19 @@ async fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod command_tests {
     use super::*;
+    #[test]
+    fn maintenance_poll_defaults_to_five_seconds_and_preserves_bounded_overrides() {
+        assert_eq!(parse_poll_interval(None).unwrap(), Duration::from_secs(5));
+        for milliseconds in [250, 1000, 5000] {
+            assert_eq!(
+                parse_poll_interval(Some(&milliseconds.to_string())).unwrap(),
+                Duration::from_millis(milliseconds)
+            );
+        }
+        for raw in ["", "249", "5001", "-1", "1000ms"] {
+            assert!(parse_poll_interval(Some(raw)).is_err());
+        }
+    }
     #[test]
     fn unbound_shared_verification_uses_exact_allowlist_and_destructive_modes_stay_bound() {
         let companies = vec![Uuid::from_u128(1), Uuid::from_u128(2)];

@@ -248,6 +248,24 @@ pub struct MutationRoot;
 
 #[Object]
 impl MutationRoot {
+    async fn create_department(
+        &self,
+        ctx: &Context<'_>,
+        input: super::department_types::CreateDepartmentInput,
+    ) -> Result<super::types::DepartmentDto> {
+        super::department_types::require_department_authority(ctx)?;
+        let tenant = require_tenant_id(ctx)?;
+        let actor = require_client_claims(ctx)?.sub;
+        let parent_department_id = input.parent_department_id.as_ref()
+            .map(|id| parse_uuid(id, "parentDepartmentId")).transpose()?;
+        let db = tenant_db(ctx, tenant).await?;
+        let command = crate::services::department_repository::CreateDepartmentCommand {
+            name: input.name, code: input.code, parent_department_id,
+        };
+        crate::services::department_repository::create(&db, tenant, actor, command)
+            .await.map(Into::into).map_err(KabiPayError::into_graphql)
+    }
+
     async fn save_company_location(&self, ctx: &Context<'_>, input: super::company_location_types::SaveCompanyLocationInput) -> Result<super::company_location_types::CompanyLocation> {
         super::company_location_types::require_location_authority(ctx,false)?;
         let tenant = require_tenant_id(ctx)?; let actor = require_client_claims(ctx)?.sub; let db = tenant_db(ctx,tenant).await?;

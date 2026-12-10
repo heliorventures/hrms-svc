@@ -13,6 +13,7 @@ pub(crate) const ENROLL_SQL: &str = r#"INSERT INTO maintenance_schedule(tenant_i
 pub(crate) const DISCOVER_SQL: &str = r#"SELECT job_kind,wake_generation,
  (job_kind IN('offboarding','surveys') AND wake_generation>claimed_generation) AS fresh_urgent
  FROM maintenance_schedule WHERE tenant_id=$1 AND NOT permanent_hold AND next_due_at<=clock_timestamp()
+ AND job_kind IN (SELECT jsonb_array_elements_text($2::jsonb))
  ORDER BY CASE
  WHEN GREATEST(next_due_at,COALESCE(last_started_at,next_due_at))<=clock_timestamp()-interval '15 seconds' THEN 0
  WHEN job_kind IN('offboarding','surveys') AND wake_generation>claimed_generation THEN 1 ELSE 2 END,
@@ -21,6 +22,7 @@ pub(crate) const DISCOVER_SQL: &str = r#"SELECT job_kind,wake_generation,
 pub(crate) const CLAIM_SQL: &str = r#"WITH candidate AS (
  SELECT tenant_id,job_kind FROM maintenance_schedule
  WHERE tenant_id=$1 AND NOT permanent_hold AND next_due_at<=clock_timestamp()
+ AND job_kind IN (SELECT jsonb_array_elements_text($4::jsonb))
  AND (lease_until IS NULL OR lease_until<=clock_timestamp())
  ORDER BY CASE
  WHEN GREATEST(next_due_at,COALESCE(last_started_at,next_due_at))<=clock_timestamp()-interval '15 seconds' THEN 0
@@ -31,11 +33,15 @@ pub(crate) const CLAIM_SQL: &str = r#"WITH candidate AS (
  lease_until=clock_timestamp()+make_interval(secs=>$3::integer),last_started_at=clock_timestamp(),
  attempts=LEAST(schedule.attempts+1,32),claimed_generation=schedule.wake_generation
  FROM candidate WHERE schedule.tenant_id=candidate.tenant_id AND schedule.job_kind=candidate.job_kind
- RETURNING schedule.job_kind,schedule.wake_generation,schedule.attempts,schedule.continuation"#;
+ RETURNING schedule.job_kind,schedule.wake_generation,schedule.attempts,schedule.continuation,
+ clock_timestamp() AS admitted_at"#;
 
 pub(crate) const ACK_SQL: &str = r#"UPDATE maintenance_schedule SET
  next_due_at=CASE WHEN wake_generation<>$4 THEN LEAST(next_due_at,clock_timestamp())
- ELSE LEAST(clock_timestamp()+make_interval(secs=>$5::integer),COALESCE($9::timestamptz,'infinity'::timestamptz)) END,
+ ELSE LEAST(CASE WHEN $6='SUCCEEDED' AND $5::integer>0 AND $8::uuid IS NULL AND NOT $7
+ THEN COALESCE($10::timestamptz,clock_timestamp()+make_interval(secs=>$5::integer))
+ ELSE clock_timestamp()+make_interval(secs=>$5::integer) END,
+ COALESCE($9::timestamptz,'infinity'::timestamptz)) END,
  lease_token=NULL,lease_until=NULL,last_completed_at=clock_timestamp(),last_outcome=$6,
  permanent_hold=permanent_hold OR $7,attempts=CASE WHEN $6 IN('SUCCEEDED','DISABLED') THEN 0 ELSE attempts END,
  continuation=$8,next_domain_due_at=$9
@@ -47,6 +53,24 @@ pub(crate) struct Claim {
     pub generation: i64,
     pub attempts: i32,
     pub continuation: Option<Uuid>,
+    pub admitted_at: chrono::DateTime<chrono::Utc>,
+    observed_before_claim: std::time::Instant,
+}
+
+impl Claim {
+    pub(crate) fn completion_reference(&self) -> KabiPayResult<chrono::DateTime<chrono::Utc>> {
+        let elapsed =
+            chrono::Duration::from_std(self.observed_before_claim.elapsed()).map_err(|_| {
+                kabipay_common::KabiPayError::Validation(
+                    "maintenance elapsed time out of range".into(),
+                )
+            })?;
+        self.admitted_at.checked_add_signed(elapsed).ok_or_else(|| {
+            kabipay_common::KabiPayError::Validation(
+                "maintenance completion time out of range".into(),
+            )
+        })
+    }
 }
 
 pub(crate) async fn enroll(db: &DatabaseConnection, tenant: Uuid) -> KabiPayResult<()> {
@@ -71,12 +95,24 @@ pub(crate) async fn enroll(db: &DatabaseConnection, tenant: Uuid) -> KabiPayResu
     Ok(())
 }
 
-pub(crate) async fn claim(db: &DatabaseConnection, tenant: Uuid) -> KabiPayResult<Option<Claim>> {
+pub(crate) async fn claim_enabled(
+    db: &DatabaseConnection,
+    tenant: Uuid,
+    enabled: &[String],
+) -> KabiPayResult<Option<Claim>> {
+    if enabled.is_empty() {
+        return Ok(None);
+    }
+    // Start before any query: admitted_at is produced by PostgreSQL before the
+    // response arrives. Including discovery/round-trip latency conservatively
+    // keeps a slow response from scheduling an already elapsed cron minute.
+    let observed_before_claim = std::time::Instant::now();
+    let enabled = serde_json::json!(enabled);
     let hints = db
         .query_all(Statement::from_sql_and_values(
             DbBackend::Postgres,
             DISCOVER_SQL,
-            [tenant.into()],
+            vec![tenant.into(), enabled.clone().into()],
         ))
         .await?;
     if hints.is_empty() {
@@ -92,7 +128,7 @@ pub(crate) async fn claim(db: &DatabaseConnection, tenant: Uuid) -> KabiPayResul
         .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
             CLAIM_SQL,
-            [tenant.into(), token.into(), 45_i32.into()],
+            vec![tenant.into(), token.into(), 45_i32.into(), enabled.into()],
         ))
         .await?;
     row.map(|row| {
@@ -102,6 +138,8 @@ pub(crate) async fn claim(db: &DatabaseConnection, tenant: Uuid) -> KabiPayResul
             generation: row.try_get("", "wake_generation")?,
             attempts: row.try_get("", "attempts")?,
             continuation: row.try_get("", "continuation")?,
+            admitted_at: row.try_get("", "admitted_at")?,
+            observed_before_claim,
         })
     })
     .transpose()
@@ -156,6 +194,7 @@ pub(crate) async fn acknowledge(
     hold: bool,
     continuation: Option<Uuid>,
     domain_due: Option<chrono::DateTime<chrono::Utc>>,
+    reconciliation_due: Option<chrono::DateTime<chrono::Utc>>,
 ) -> KabiPayResult<bool> {
     let result = db
         .execute(Statement::from_sql_and_values(
@@ -171,6 +210,7 @@ pub(crate) async fn acknowledge(
                 hold.into(),
                 continuation.into(),
                 domain_due.into(),
+                reconciliation_due.into(),
             ],
         ))
         .await?;

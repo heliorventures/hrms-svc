@@ -8,6 +8,49 @@ use std::sync::{
     Arc,
 };
 
+#[test]
+fn nonurgent_reconciliation_preserves_nearer_domain_deadlines() {
+    assert_eq!(NONURGENT_RECONCILE_SECONDS, 900);
+    assert_eq!(hint_seconds(None, NONURGENT_RECONCILE_SECONDS), 900);
+    assert_eq!(
+        hint_seconds(
+            Some(Utc::now() + chrono::Duration::hours(1)),
+            NONURGENT_RECONCILE_SECONDS
+        ),
+        900
+    );
+    let near = hint_seconds(
+        Some(Utc::now() + chrono::Duration::seconds(60)),
+        NONURGENT_RECONCILE_SECONDS,
+    );
+    assert!((58..=60).contains(&near));
+    assert_eq!(
+        hint_seconds(
+            Some(Utc::now() - chrono::Duration::seconds(1)),
+            NONURGENT_RECONCILE_SECONDS
+        ),
+        1
+    );
+    let due = Utc::now() + chrono::Duration::seconds(60);
+    let outcome = Outcome::idle(NONURGENT_RECONCILE_SECONDS).hint(Some(due));
+    assert_eq!(outcome.domain_due, Some(due));
+    let inventory = MaintenancePolicy::default().inventory(60, 5000);
+    for job in [
+        "performance_cycles",
+        "performance_deadlines",
+        "company_upload_expiry",
+        "video_upload_expiry",
+    ] {
+        let entry = inventory["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["job"] == job)
+            .unwrap();
+        assert_eq!(entry["reconciliationSeconds"], 900);
+    }
+}
+
 #[derive(Debug, Default, Clone)]
 struct IdleDiscovery {
     reads: Arc<AtomicUsize>,
@@ -51,6 +94,7 @@ async fn idle_company_does_not_resolve_source_load_entitlements_or_observe_busin
             TenantDbCache::new(),
             fallback.clone(),
             Duration::from_secs(60),
+            Arc::new(MaintenancePolicy::default()),
         )
         .await
         .unwrap();

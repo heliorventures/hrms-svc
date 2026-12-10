@@ -73,7 +73,7 @@ impl LifecycleConfig {
         let result = Self {
             retry_initial: value("KABIPAY_DEPENDENCY_RETRY_INITIAL_MS", 500, 100)?,
             retry_max: value("KABIPAY_DEPENDENCY_RETRY_MAX_MS", 30_000, 100)?,
-            probe_interval: value("KABIPAY_DEPENDENCY_PROBE_INTERVAL_MS", 5_000, 250)?,
+            probe_interval: value("KABIPAY_DEPENDENCY_PROBE_INTERVAL_MS", 30_000, 250)?,
             operation_timeout: value("KABIPAY_DEPENDENCY_TIMEOUT_MS", 3_000, 100)?,
         };
         anyhow::ensure!(

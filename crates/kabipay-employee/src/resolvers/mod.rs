@@ -7,6 +7,9 @@ pub mod mutation;
 pub mod query;
 pub mod scope;
 pub mod company_location_types;
+pub mod department_types;
+#[cfg(test)]
+mod department_tests;
 pub mod types;
 pub mod prejoining;
 pub mod prejoining_options;

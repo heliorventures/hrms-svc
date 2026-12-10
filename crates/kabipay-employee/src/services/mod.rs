@@ -21,6 +21,10 @@ pub mod object_store;
 pub mod offboarding_fnf_service;
 pub mod onboarding_service;
 pub mod org_service;
+pub mod department_service;
+pub mod department_repository;
+#[cfg(test)]
+mod department_tests;
 pub mod profile_extras_service;
 pub mod imported_profile;
 pub mod profile_change_service;

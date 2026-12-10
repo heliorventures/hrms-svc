@@ -1055,6 +1055,42 @@ impl QueryRoot {
             aadhaar: aadhaar.as_ref().map(EmployeeAadhaarRecordDto::from_model),
         })
     }
+    async fn company_departments(
+        &self,
+        ctx: &Context<'_>,
+        page: Option<kabipay_common::PageInput>,
+        search: Option<String>,
+    ) -> Result<super::department_types::CompanyDepartmentPage> {
+        super::department_types::require_department_authority(ctx)?;
+        let tenant = require_tenant_id(ctx)?;
+        let db = tenant_db(ctx, tenant).await?;
+        let page = page.unwrap_or_default().clamp();
+        let (rows, total) = crate::services::department_repository::list(&db, tenant, page, search)
+            .await.map_err(KabiPayError::into_graphql)?;
+        Ok(super::department_types::CompanyDepartmentPage {
+            nodes: rows.into_iter().map(Into::into).collect(),
+            page_info: kabipay_common::PageInfo::compute(page, total),
+        })
+    }
+
+    async fn employee_department_references(
+        &self,
+        ctx: &Context<'_>,
+        page: Option<kabipay_common::PageInput>,
+        search: Option<String>,
+    ) -> Result<super::department_types::CompanyDepartmentPage> {
+        require_employee_reference_access(ctx)?;
+        let tenant = require_tenant_id(ctx)?;
+        let db = tenant_db(ctx, tenant).await?;
+        let page = page.unwrap_or_default().clamp();
+        let (rows, total) = crate::services::department_repository::list(&db, tenant, page, search)
+            .await.map_err(KabiPayError::into_graphql)?;
+        Ok(super::department_types::CompanyDepartmentPage {
+            nodes: rows.into_iter().map(Into::into).collect(),
+            page_info: kabipay_common::PageInfo::compute(page, total),
+        })
+    }
+
     async fn departments(
         &self,
         ctx: &Context<'_>,
