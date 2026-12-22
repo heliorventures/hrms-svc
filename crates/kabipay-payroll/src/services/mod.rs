@@ -1,4 +1,13 @@
 pub mod arrear_service;
+pub(crate) mod bank_csv;
+pub(crate) mod bank_authority;
+#[cfg(test)]
+mod bank_owned_tests;
+pub(crate) mod bank_types;
+pub(crate) mod bank_templates;
+pub(crate) mod bank_batch_read;
+pub(crate) mod bank_batch_prepare;
+pub(crate) mod bank_batch_finish;
 pub(crate) mod directory_projection;
 pub mod component_display;
 pub mod imported_lwp;
@@ -38,9 +47,21 @@ pub mod prepare_payroll;
 pub mod reviewed_arrears;
 
 pub mod payroll_draft;
+pub mod payroll_approval;
+pub mod payroll_register;
+pub(crate) mod payroll_register_row;
+pub mod payroll_review_policy;
+pub(crate) mod payroll_review_command;
+pub mod canonical_components;
 pub(crate) mod payroll_payment_date;
 pub mod payroll_finalize;
 pub mod payroll_fingerprint;
 pub mod payroll_preview;
 pub mod loan_recovery;
 pub mod loan_reconciliation;
+pub mod payroll_liability_model;
+pub mod payroll_liability_math;
+pub mod employee_liability;
+pub mod payroll_claims;
+pub mod payroll_lwp_correction;
+pub mod lwp_proposal_review;

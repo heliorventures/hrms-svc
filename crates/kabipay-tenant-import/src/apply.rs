@@ -8,7 +8,7 @@ use crate::{
 use anyhow::{bail, Context, Result};
 use kabipay_db_entities::tenant::d0092_tenant_import_tracking::tenant_import_run;
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, QueryFilter, Statement, TransactionTrait,
+    ColumnTrait, ConnectionTrait, DatabaseTransaction, DbBackend, EntityTrait, QueryFilter, Statement, TransactionTrait,
 };
 use std::path::Path;
 use uuid::Uuid;
@@ -19,6 +19,45 @@ pub struct Execution<'a> {
     pub write_paused: bool,
     pub output: &'a Path,
     pub pg_bin: Option<&'a Path>,
+}
+
+/// Lock in the same order as employee/account writers before freezing the
+/// reviewed tenant tables. The calendar lock precedes its ordinary writers.
+pub async fn lock_reviewed_tables(
+    transaction: &DatabaseTransaction,
+    tenant: Uuid,
+    schema: &str,
+    tables: &[preview::TableState],
+    with_calendar: bool,
+) -> Result<()> {
+    transaction.execute(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+        [format!("company-account-admin:{tenant}").into()],
+    )).await?;
+    if with_calendar {
+        kabipay_common::working_calendar::lock_calendar(transaction, tenant).await?;
+    }
+    kabipay_employee::services::employee_code_service::lock_allocation(transaction, tenant).await?;
+    kabipay_employee::services::probation_admission::lock_policy(transaction, tenant).await?;
+    preview::lock_tables(transaction, schema, tables).await?;
+    Ok(())
+}
+
+/// Recompute the full reviewed state after the import has frozen its tables.
+pub async fn revalidate_reviewed_plan(
+    transaction: &DatabaseTransaction,
+    package: &ImportPackage,
+    options: &crate::options::ImportOptions,
+    package_hash: &str,
+    replace: bool,
+    expected_digest: &str,
+) -> Result<ImportPlan> {
+    let current = preview::preview(transaction, package, options, package_hash, replace).await?;
+    if current.digest != expected_digest {
+        bail!("TARGET_CHANGED_REVIEW_A_NEW_PREVIEW");
+    }
+    Ok(current)
 }
 
 pub async fn apply(
@@ -59,14 +98,11 @@ pub async fn apply(
     if execution.replace && (plan.core_ready_rows != plan.source_rows || plan.blocking_issues > 0) {
         bail!("REPLACEMENT_REQUIRES_ALL_EMPLOYEE_IDENTITIES_RESOLVED");
     }
+    let admission_clock = kabipay_common::tenant_business_clock::TenantBusinessClock::load(
+        &target.ops, options.tenant_id,
+    ).await?;
     let location_clock = if package.employees.iter().any(|row| row.location.is_some()) {
-        Some(
-            kabipay_common::tenant_business_clock::TenantBusinessClock::load(
-                &target.ops,
-                options.tenant_id,
-            )
-            .await?,
-        )
+        Some(admission_clock)
     } else {
         None
     };
@@ -75,7 +111,10 @@ pub async fn apply(
     transaction
         .execute(Statement::from_string(
             DbBackend::Postgres,
-            "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ",
+            // A snapshot taken before an advisory-lock wait can miss the
+            // writer that released it. The reviewed table locks below freeze
+            // writes before the full preview is recomputed at READ COMMITTED.
+            "SET TRANSACTION ISOLATION LEVEL READ COMMITTED",
         ))
         .await?;
     transaction
@@ -84,11 +123,8 @@ pub async fn apply(
             "SET LOCAL lock_timeout='15s'",
         ))
         .await?;
-    // Match ordinary location writers: acquire the calendar lock before table/row locks.
-    if location_clock.is_some() {
-        kabipay_common::working_calendar::lock_calendar(&transaction, options.tenant_id).await?;
-    }
-    preview::lock_tables(&transaction, &options.schema_name, &plan.tables).await?;
+    lock_reviewed_tables(&transaction, options.tenant_id, &options.schema_name,
+        &plan.tables, location_clock.is_some()).await?;
     transaction
         .execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
@@ -96,17 +132,15 @@ pub async fn apply(
             [format!("tenant-import:{}", options.tenant_id).into()],
         ))
         .await?;
-    let current = preview::preview(
+    let current = revalidate_reviewed_plan(
         &transaction,
         package,
         options,
         &plan.package_hash,
         execution.replace,
+        execution.confirm_digest,
     )
     .await?;
-    if current.digest != execution.confirm_digest {
-        bail!("TARGET_CHANGED_REVIEW_A_NEW_PREVIEW");
-    }
     let actor = transaction
         .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
@@ -297,7 +331,7 @@ pub async fn apply(
         }
         let core = transaction.begin().await?;
         let credential_count = credentials.len();
-        let result = crate::employee_import::core(&core, row, options).await;
+        let result = crate::employee_import::core(&core, row, options, admission_clock.now_date()).await;
         let employee = match result {
             Ok((id, outcome)) => {
                 core.commit().await?;

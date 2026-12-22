@@ -2,25 +2,28 @@
 
 use async_graphql::{Context, Object, Result, ID};
 use kabipay_common::{
-    client_data_scope::{resolve_employee_scope_filter, resolve_viewer_employee, EmployeeScopeFilter},
+    client_data_scope::{
+        resolve_employee_scope_filter, resolve_viewer_employee, EmployeeScopeFilter,
+    },
     context::{ClientClaims, ScopeType, PERM_ASSETS_READ, PERM_ASSETS_SELF},
     subgraph::{require_client_claims, require_tenant_id, tenant_db},
     KabiPayError, PageInput,
 };
 use uuid::Uuid;
 
+use crate::resolvers::mutation::{
+    has_explicit_asset_manage_permission, has_explicit_asset_read_permission,
+};
 use crate::resolvers::types::{
     AssetAllocationPage, AssetAssignmentDto, AssetCategoryDto, AssetCategoryPage, AssetDto,
     AssetEmployeeOption, AssetEmployeeOptionPage, AssetInventoryPage, AssetLocationOption,
 };
-use crate::resolvers::mutation::{
-    has_explicit_asset_manage_permission, has_explicit_asset_read_permission,
-};
 use crate::services::asset_service;
 
 fn parse_uuid(id: &ID, field: &'static str) -> Result<Uuid> {
-    Uuid::parse_str(id.as_str())
-        .map_err(|error| KabiPayError::Validation(format!("invalid {field}: {error}")).into_graphql())
+    Uuid::parse_str(id.as_str()).map_err(|error| {
+        KabiPayError::Validation(format!("invalid {field}: {error}")).into_graphql()
+    })
 }
 
 pub struct QueryRoot;
@@ -44,6 +47,20 @@ fn asset_read_scope(claims: &ClientClaims, allow_self_service: bool) -> Result<S
         "assets:read or assets:manage requires explicit authorized scope".into(),
     )
     .into_graphql())
+}
+
+fn allocation_read_scope(claims: &ClientClaims, self_only: bool) -> Result<ScopeType> {
+    if self_only {
+        if claims.has_any_permission(&[PERM_ASSETS_SELF])
+            && claims.scope_for_permission(PERM_ASSETS_SELF) == Some(ScopeType::Self_)
+        {
+            return Ok(ScopeType::Self_);
+        }
+        return Err(
+            KabiPayError::Forbidden("assets:self permission required".into()).into_graphql(),
+        );
+    }
+    asset_read_scope(claims, true)
 }
 
 async fn asset_employee_filter(
@@ -107,6 +124,7 @@ mod scope_tests {
             category_code: None,
             name: "Laptop".into(),
             serial_number: None,
+            configuration_details: None,
             asset_tag: None,
             purchase_value: Some("1000".into()),
             purchase_date: None,
@@ -123,7 +141,12 @@ mod scope_tests {
             assert_eq!(result.name, "Laptop");
             assert_eq!(result.purchase_value, None);
         }
-        assert_eq!(asset_for_scope(dto, ScopeType::All).purchase_value.as_deref(), Some("1000"));
+        assert_eq!(
+            asset_for_scope(dto, ScopeType::All)
+                .purchase_value
+                .as_deref(),
+            Some("1000")
+        );
     }
 
     #[test]
@@ -144,6 +167,35 @@ mod scope_tests {
             restrict_requested_employee(EmployeeScopeFilter::Empty, None).unwrap(),
             EmployeeScopeFilter::Empty
         ));
+    }
+
+    #[test]
+    fn self_only_scope_remains_self_for_manager_with_both_permissions() {
+        let claims = ClientClaims {
+            sub: Uuid::new_v4(),
+            iss: CLIENT_JWT_ISSUER.into(),
+            exp: 0,
+            iat: 0,
+            tenant_id: Uuid::new_v4(),
+            email: String::new(),
+            employee_id: None,
+            must_change_password: false,
+            roles: vec![],
+            permissions: vec![PERM_ASSETS_MANAGE.into(), PERM_ASSETS_SELF.into()],
+            permission_scopes: HashMap::from([
+                (PERM_ASSETS_MANAGE.into(), "ALL".into()),
+                (PERM_ASSETS_SELF.into(), "SELF".into()),
+            ]),
+            resource_scopes: HashMap::new(),
+        };
+        assert_eq!(
+            allocation_read_scope(&claims, false).unwrap(),
+            ScopeType::All
+        );
+        assert_eq!(
+            allocation_read_scope(&claims, true).unwrap(),
+            ScopeType::Self_
+        );
     }
 
     #[tokio::test]
@@ -187,6 +239,11 @@ mod scope_tests {
                     asset_read_scope(&claims, true).ok(),
                     expected,
                     "{permission} {scope:?}"
+                );
+                assert_eq!(
+                    allocation_read_scope(&claims, true).ok(),
+                    (permission == PERM_ASSETS_SELF && scope == Some("SELF"))
+                        .then_some(ScopeType::Self_),
                 );
                 let schema = Schema::build(QueryRoot, EmptyMutation, EmptySubscription)
                     .data(TenantId(tenant_id))
@@ -252,7 +309,11 @@ impl QueryRoot {
         .await
         .map_err(KabiPayError::into_graphql)?;
         Ok(AssetCategoryPage {
-            rows: result.rows.into_iter().map(AssetCategoryDto::from).collect(),
+            rows: result
+                .rows
+                .into_iter()
+                .map(AssetCategoryDto::from)
+                .collect(),
             page_info: result.page_info,
         })
     }
@@ -270,7 +331,10 @@ impl QueryRoot {
         let rows = asset_service::list_assets(&db, tenant_id, limit, &filter)
             .await
             .map_err(KabiPayError::into_graphql)?;
-        Ok(rows.into_iter().map(|row| asset_for_scope(AssetDto::from(row), scope)).collect())
+        Ok(rows
+            .into_iter()
+            .map(|row| asset_for_scope(AssetDto::from(row), scope))
+            .collect())
     }
 
     async fn asset_location_options(
@@ -358,7 +422,9 @@ impl QueryRoot {
             rows: result
                 .rows
                 .into_iter()
-                .map(|detail| asset_for_scope(AssetDto::from_parts(detail.asset, detail.category), scope))
+                .map(|detail| {
+                    asset_for_scope(AssetDto::from_parts(detail.asset, detail.category), scope)
+                })
                 .collect(),
             page_info: result.page_info,
         })
@@ -380,16 +446,12 @@ impl QueryRoot {
         let scope = asset_read_scope(claims, true)?;
         let can_read_all = scope == ScopeType::All;
         let db = tenant_db(ctx, tenant_id).await?;
-        let filter = asset_employee_filter(ctx, &db, tenant_id, scope, requested_employee_id).await?;
-        let rows = asset_service::list_asset_assignments(
-            &db,
-            tenant_id,
-            &filter,
-            active_only,
-            limit,
-        )
-        .await
-        .map_err(KabiPayError::into_graphql)?;
+        let filter =
+            asset_employee_filter(ctx, &db, tenant_id, scope, requested_employee_id).await?;
+        let rows =
+            asset_service::list_asset_assignments(&db, tenant_id, &filter, active_only, limit)
+                .await
+                .map_err(KabiPayError::into_graphql)?;
         Ok(rows
             .into_iter()
             .map(|(allocation, asset)| {
@@ -405,6 +467,7 @@ impl QueryRoot {
         search: Option<String>,
         employee_id: Option<ID>,
         status: Option<String>,
+        #[graphql(default = false)] self_only: bool,
     ) -> Result<AssetAllocationPage> {
         let tenant_id = require_tenant_id(ctx)?;
         let claims = require_client_claims(ctx)?;
@@ -412,10 +475,11 @@ impl QueryRoot {
             .as_ref()
             .map(|id| parse_uuid(id, "employeeId"))
             .transpose()?;
-        let scope = asset_read_scope(claims, true)?;
+        let scope = allocation_read_scope(claims, self_only)?;
         let can_read_all = scope == ScopeType::All;
         let db = tenant_db(ctx, tenant_id).await?;
-        let filter = asset_employee_filter(ctx, &db, tenant_id, scope, requested_employee_id).await?;
+        let filter =
+            asset_employee_filter(ctx, &db, tenant_id, scope, requested_employee_id).await?;
         let result = asset_service::list_allocation_page(
             &db,
             tenant_id,

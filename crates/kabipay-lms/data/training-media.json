@@ -1,0 +1,5509 @@
+{
+  "schemaVersion": 1,
+  "tasks": [
+    {
+      "id": "admin-access-admin-access-data-scopes",
+      "title": "Limit data with permission scopes",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/access",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrAccessManagementPageTour.ts",
+        "sha256": "8acab58c9015ea03e5a7ac739b13959a1c0618fcbd3385abf4092ff06dd0b62b",
+        "stepId": "admin-access-data-scopes"
+      }
+    },
+    {
+      "id": "admin-access-admin-access-reload-catalog",
+      "title": "Reload the role and permission catalog",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/access",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrAccessManagementPageTour.ts",
+        "sha256": "8acab58c9015ea03e5a7ac739b13959a1c0618fcbd3385abf4092ff06dd0b62b",
+        "stepId": "admin-access-reload-catalog"
+      }
+    },
+    {
+      "id": "admin-access-admin-access-role-permissions",
+      "title": "Set permissions for a role",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/access",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrAccessManagementPageTour.ts",
+        "sha256": "8acab58c9015ea03e5a7ac739b13959a1c0618fcbd3385abf4092ff06dd0b62b",
+        "stepId": "admin-access-role-permissions"
+      }
+    },
+    {
+      "id": "admin-access-admin-access-user-roles",
+      "title": "Assign roles to users",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/access",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrAccessManagementPageTour.ts",
+        "sha256": "8acab58c9015ea03e5a7ac739b13959a1c0618fcbd3385abf4092ff06dd0b62b",
+        "stepId": "admin-access-user-roles"
+      }
+    },
+    {
+      "id": "admin-attendance-policy-attendance-policy-boundary",
+      "title": "Schedule the attendance day boundary",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/attendance-policy",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminAttendancePolicyPageTour.ts",
+        "sha256": "23dbec156a400e6cf7af9ece97fe5554f59c81533405e4a17b32bf3381803ffb",
+        "stepId": "attendance-policy-boundary"
+      }
+    },
+    {
+      "id": "admin-attendance-policy-attendance-policy-punch-rules",
+      "title": "Set live punch restrictions",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/attendance-policy",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminAttendancePolicyPageTour.ts",
+        "sha256": "23dbec156a400e6cf7af9ece97fe5554f59c81533405e4a17b32bf3381803ffb",
+        "stepId": "attendance-policy-punch-rules"
+      }
+    },
+    {
+      "id": "admin-attendance-policy-attendance-policy-weekly-offs",
+      "title": "Configure weekly offs by location",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/attendance-policy",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminAttendancePolicyPageTour.ts",
+        "sha256": "23dbec156a400e6cf7af9ece97fe5554f59c81533405e4a17b32bf3381803ffb",
+        "stepId": "attendance-policy-weekly-offs"
+      }
+    },
+    {
+      "id": "admin-company-locations-company-locations-add",
+      "title": "Add, edit or retire a location",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/company-locations",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminCompanyLocationsPageTour.ts",
+        "sha256": "9b369add241238ad1f9c23ddfc5f28cb5cdf17e5a6faabea94a35cd3a972ec47",
+        "stepId": "company-locations-add"
+      }
+    },
+    {
+      "id": "admin-company-locations-company-locations-find",
+      "title": "Find a company location",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/company-locations",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminCompanyLocationsPageTour.ts",
+        "sha256": "9b369add241238ad1f9c23ddfc5f28cb5cdf17e5a6faabea94a35cd3a972ec47",
+        "stepId": "company-locations-find"
+      }
+    },
+    {
+      "id": "admin-employees-employees-add-dialog",
+      "title": "Understand employee creation",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/employees",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminEmployeesPageTour.ts",
+        "sha256": "74b1335c096dd3aaaa63a84be480ff0edbb91832772f65a36b1e02019d378846",
+        "stepId": "employees-add-dialog"
+      }
+    },
+    {
+      "id": "admin-employees-employees-edit-dialog",
+      "title": "Understand employee updates",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/employees",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminEmployeesPageTour.ts",
+        "sha256": "74b1335c096dd3aaaa63a84be480ff0edbb91832772f65a36b1e02019d378846",
+        "stepId": "employees-edit-dialog"
+      }
+    },
+    {
+      "id": "admin-employees-employees-list",
+      "title": "Review the employee directory",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/employees",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminEmployeesPageTour.ts",
+        "sha256": "74b1335c096dd3aaaa63a84be480ff0edbb91832772f65a36b1e02019d378846",
+        "stepId": "employees-list"
+      }
+    },
+    {
+      "id": "admin-expense-categories-expense-categories-tabs",
+      "title": "Choose categories or policies",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/expense-categories",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminExpenseCategoriesPageTour.ts",
+        "sha256": "d45bda72ced781c53fe57a09fb53dd1cf9ee72b9c7c598d6d666c8466a28faa8",
+        "stepId": "expense-categories-tabs"
+      }
+    },
+    {
+      "id": "admin-expense-categories-expense-category-create",
+      "title": "Configure expense categories",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/expense-categories",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminExpenseCategoriesPageTour.ts",
+        "sha256": "d45bda72ced781c53fe57a09fb53dd1cf9ee72b9c7c598d6d666c8466a28faa8",
+        "stepId": "expense-category-create"
+      }
+    },
+    {
+      "id": "admin-expense-categories-expense-policy-matching",
+      "title": "Set expense policy matching",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/expense-categories",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminExpenseCategoriesPageTour.ts",
+        "sha256": "d45bda72ced781c53fe57a09fb53dd1cf9ee72b9c7c598d6d666c8466a28faa8",
+        "stepId": "expense-policy-matching"
+      }
+    },
+    {
+      "id": "admin-leave-settings-leave-settings-balances",
+      "title": "Maintain employee leave balances",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/leave-settings",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminLeaveSettingsPageTour.ts",
+        "sha256": "7d8b9591e529a197b5bd80debac2d36f90b2e6af5abf9236b04749124da487be",
+        "stepId": "leave-settings-balances"
+      }
+    },
+    {
+      "id": "admin-leave-settings-leave-settings-comp-off",
+      "title": "Configure compensatory leave",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/leave-settings",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminLeaveSettingsPageTour.ts",
+        "sha256": "7d8b9591e529a197b5bd80debac2d36f90b2e6af5abf9236b04749124da487be",
+        "stepId": "leave-settings-comp-off"
+      }
+    },
+    {
+      "id": "admin-leave-settings-leave-settings-holidays",
+      "title": "Manage holiday calendars",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/leave-settings",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminLeaveSettingsPageTour.ts",
+        "sha256": "7d8b9591e529a197b5bd80debac2d36f90b2e6af5abf9236b04749124da487be",
+        "stepId": "leave-settings-holidays"
+      }
+    },
+    {
+      "id": "admin-leave-settings-leave-settings-policies",
+      "title": "Set leave eligibility and accrual",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/leave-settings",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminLeaveSettingsPageTour.ts",
+        "sha256": "7d8b9591e529a197b5bd80debac2d36f90b2e6af5abf9236b04749124da487be",
+        "stepId": "leave-settings-policies"
+      }
+    },
+    {
+      "id": "admin-leave-settings-leave-settings-refresh",
+      "title": "Reload leave configuration",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/leave-settings",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminLeaveSettingsPageTour.ts",
+        "sha256": "7d8b9591e529a197b5bd80debac2d36f90b2e6af5abf9236b04749124da487be",
+        "stepId": "leave-settings-refresh"
+      }
+    },
+    {
+      "id": "admin-leave-settings-leave-settings-types",
+      "title": "Configure leave types",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/leave-settings",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminLeaveSettingsPageTour.ts",
+        "sha256": "7d8b9591e529a197b5bd80debac2d36f90b2e6af5abf9236b04749124da487be",
+        "stepId": "leave-settings-types"
+      }
+    },
+    {
+      "id": "admin-module-health-admin-module-health-probes",
+      "title": "Review probe status",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/module-health",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/ModuleHealthPageTour.ts",
+        "sha256": "48826608aff6093c66dd449c461dbc89a1aa989c90839a74df6e7313d98dea96",
+        "stepId": "admin-module-health-probes"
+      }
+    },
+    {
+      "id": "admin-module-health-admin-module-health-rerun",
+      "title": "Run the health probes again",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/module-health",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/ModuleHealthPageTour.ts",
+        "sha256": "48826608aff6093c66dd449c461dbc89a1aa989c90839a74df6e7313d98dea96",
+        "stepId": "admin-module-health-rerun"
+      }
+    },
+    {
+      "id": "admin-module-health-admin-module-health-summary",
+      "title": "Read the module probe summary",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/module-health",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/ModuleHealthPageTour.ts",
+        "sha256": "48826608aff6093c66dd449c461dbc89a1aa989c90839a74df6e7313d98dea96",
+        "stepId": "admin-module-health-summary"
+      }
+    },
+    {
+      "id": "admin-notifications-admin-notifications-announcements",
+      "title": "Publish tenant announcements",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/notifications",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminNotificationsPageTour.ts",
+        "sha256": "4187de78c12685f96d2a564df313808cdf201ff98176606d7dd4d295357231e8",
+        "stepId": "admin-notifications-announcements"
+      }
+    },
+    {
+      "id": "admin-notifications-admin-notifications-automation",
+      "title": "Configure automated greetings",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/notifications",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminNotificationsPageTour.ts",
+        "sha256": "4187de78c12685f96d2a564df313808cdf201ff98176606d7dd4d295357231e8",
+        "stepId": "admin-notifications-automation"
+      }
+    },
+    {
+      "id": "admin-notifications-admin-notifications-direct",
+      "title": "Send direct notifications",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/notifications",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminNotificationsPageTour.ts",
+        "sha256": "4187de78c12685f96d2a564df313808cdf201ff98176606d7dd4d295357231e8",
+        "stepId": "admin-notifications-direct"
+      }
+    },
+    {
+      "id": "admin-reports-admin-reports-filters",
+      "title": "Choose a report and its filters",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/reports",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminReportsPageTour.ts",
+        "sha256": "4faecc7471a2e07ff782f9a15aae6441642fa93f09b58416f95a4210561a468f",
+        "stepId": "admin-reports-filters"
+      }
+    },
+    {
+      "id": "admin-reports-admin-reports-output",
+      "title": "Review results and exports",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/reports",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminReportsPageTour.ts",
+        "sha256": "4faecc7471a2e07ff782f9a15aae6441642fa93f09b58416f95a4210561a468f",
+        "stepId": "admin-reports-output"
+      }
+    },
+    {
+      "id": "admin-reports-claim-expense-report",
+      "title": "Claim expense reports",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/reports",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminReportsPageTour.ts",
+        "sha256": "4faecc7471a2e07ff782f9a15aae6441642fa93f09b58416f95a4210561a468f",
+        "stepId": "claim-expense-report"
+      }
+    },
+    {
+      "id": "admin-reports-travel-request-report",
+      "title": "Travel request reports",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/reports",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminReportsPageTour.ts",
+        "sha256": "4faecc7471a2e07ff782f9a15aae6441642fa93f09b58416f95a4210561a468f",
+        "stepId": "travel-request-report"
+      }
+    },
+    {
+      "id": "admin-settings-admin-settings-directory-snapshot",
+      "title": "Review the employee directory snapshot",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/settings",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminSettingsPageTour.ts",
+        "sha256": "fbd93deb76ae728edce9df5cb4431ceead2803c8a308bd8b53e8f25fb993402a",
+        "stepId": "admin-settings-directory-snapshot"
+      }
+    },
+    {
+      "id": "admin-settings-admin-settings-pending-controls",
+      "title": "Review controls awaiting backend support",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/settings",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminSettingsPageTour.ts",
+        "sha256": "fbd93deb76ae728edce9df5cb4431ceead2803c8a308bd8b53e8f25fb993402a",
+        "stepId": "admin-settings-pending-controls"
+      }
+    },
+    {
+      "id": "admin-timesheet-settings-timesheet-settings-adjustment",
+      "title": "Set the missed punch adjustment window",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/timesheet-settings",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminHrTimesheetSettingsPageTour.ts",
+        "sha256": "5cdb7f9619763ca6bc25f688b52e31ce6b341c12b583349acc0c5817c8a02244",
+        "stepId": "timesheet-settings-adjustment"
+      }
+    },
+    {
+      "id": "admin-timesheet-settings-timesheet-settings-locking",
+      "title": "Control timesheet editing and locks",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/timesheet-settings",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminHrTimesheetSettingsPageTour.ts",
+        "sha256": "5cdb7f9619763ca6bc25f688b52e31ce6b341c12b583349acc0c5817c8a02244",
+        "stepId": "timesheet-settings-locking"
+      }
+    },
+    {
+      "id": "admin-timesheet-settings-timesheet-settings-projects",
+      "title": "Maintain company projects",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/timesheet-settings",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminHrTimesheetSettingsPageTour.ts",
+        "sha256": "5cdb7f9619763ca6bc25f688b52e31ce6b341c12b583349acc0c5817c8a02244",
+        "stepId": "timesheet-settings-projects"
+      }
+    },
+    {
+      "id": "admin-timesheet-settings-timesheet-settings-task-types",
+      "title": "Set project task types",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/timesheet-settings",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminHrTimesheetSettingsPageTour.ts",
+        "sha256": "5cdb7f9619763ca6bc25f688b52e31ce6b341c12b583349acc0c5817c8a02244",
+        "stepId": "timesheet-settings-task-types"
+      }
+    },
+    {
+      "id": "appearance-appearance-colors",
+      "title": "Preview accent colors",
+      "moduleCode": "EMPLOYEE",
+      "route": "/appearance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/appearance/guidance/AppearanceTour.ts",
+        "sha256": "e2c2661d7f643309e08ede1900024e579d9144c75f272aaa5f214f0b72920b65",
+        "stepId": "appearance-colors"
+      }
+    },
+    {
+      "id": "appearance-appearance-mode",
+      "title": "Choose light or dark mode",
+      "moduleCode": "EMPLOYEE",
+      "route": "/appearance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/appearance/guidance/AppearanceTour.ts",
+        "sha256": "e2c2661d7f643309e08ede1900024e579d9144c75f272aaa5f214f0b72920b65",
+        "stepId": "appearance-mode"
+      }
+    },
+    {
+      "id": "appearance-appearance-reset",
+      "title": "Restore defaults in the preview",
+      "moduleCode": "EMPLOYEE",
+      "route": "/appearance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/appearance/guidance/AppearanceTour.ts",
+        "sha256": "e2c2661d7f643309e08ede1900024e579d9144c75f272aaa5f214f0b72920b65",
+        "stepId": "appearance-reset"
+      }
+    },
+    {
+      "id": "appearance-appearance-save",
+      "title": "Save your preferences",
+      "moduleCode": "EMPLOYEE",
+      "route": "/appearance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/appearance/guidance/AppearanceTour.ts",
+        "sha256": "e2c2661d7f643309e08ede1900024e579d9144c75f272aaa5f214f0b72920b65",
+        "stepId": "appearance-save"
+      }
+    },
+    {
+      "id": "appearance-appearance-sections",
+      "title": "Choose a settings section",
+      "moduleCode": "EMPLOYEE",
+      "route": "/appearance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/appearance/guidance/AppearanceTour.ts",
+        "sha256": "e2c2661d7f643309e08ede1900024e579d9144c75f272aaa5f214f0b72920b65",
+        "stepId": "appearance-sections"
+      }
+    },
+    {
+      "id": "attendance",
+      "title": "Review attendance",
+      "moduleCode": "ATTENDANCE",
+      "route": "/attendance",
+      "requiredPermissions": [
+        {
+          "code": "attendance:read",
+          "scopes": [
+            "SELF",
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [
+        {
+          "version": "5bc2207c8d18f15d52d585cef13379aa7475baf10bf112b5938f6c09a6fa861d",
+          "src": "/video-guides/assets/5bc2207c8d18f15d52d585cef13379aa7475baf10bf112b5938f6c09a6fa861d.mp4",
+          "captionSrc": "/video-guides/assets/51474ab5ac48f7201522a71aafd5615800c0726040698297ceab9a391b0f5a79.vtt",
+          "transcript": [
+            "Open Attendance to review your own records.",
+            "Choose the year you want to review.",
+            "Choose an attendance month.",
+            "Review completed workdays, total time and incomplete punches.",
+            "Check each day’s punch times, duration and attendance status."
+          ],
+          "durationSeconds": 9.6,
+          "language": "en",
+          "disclosure": "demo",
+          "recordedAt": "2026-10-17T07:42:31.136Z",
+          "sourceRun": "20261017074231-01ef"
+        }
+      ]
+    },
+    {
+      "id": "attendance-attendance-adjustment",
+      "title": "Understand a missed punch adjustment",
+      "moduleCode": "EMPLOYEE",
+      "route": "/attendance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/attendance/guidance/AttendancePageTour.ts",
+        "sha256": "7457b15ebdc7f317082ea314b7ced865077b77f34c55122ea75ea3fac0fca7c5",
+        "stepId": "attendance-adjustment"
+      }
+    },
+    {
+      "id": "attendance-attendance-period",
+      "title": "Choose an attendance month",
+      "moduleCode": "EMPLOYEE",
+      "route": "/attendance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/attendance/guidance/AttendancePageTour.ts",
+        "sha256": "7457b15ebdc7f317082ea314b7ced865077b77f34c55122ea75ea3fac0fca7c5",
+        "stepId": "attendance-period"
+      }
+    },
+    {
+      "id": "attendance-attendance-records",
+      "title": "Review attendance records",
+      "moduleCode": "EMPLOYEE",
+      "route": "/attendance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/attendance/guidance/AttendancePageTour.ts",
+        "sha256": "7457b15ebdc7f317082ea314b7ced865077b77f34c55122ea75ea3fac0fca7c5",
+        "stepId": "attendance-records"
+      }
+    },
+    {
+      "id": "attendance-attendance-summary",
+      "title": "Read the monthly summary",
+      "moduleCode": "EMPLOYEE",
+      "route": "/attendance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/attendance/guidance/AttendancePageTour.ts",
+        "sha256": "7457b15ebdc7f317082ea314b7ced865077b77f34c55122ea75ea3fac0fca7c5",
+        "stepId": "attendance-summary"
+      }
+    },
+    {
+      "id": "bank-export",
+      "title": "Download a frozen salary CSV",
+      "moduleCode": "PAYROLL",
+      "route": "/payroll/pay",
+      "requiredPermissions": [
+        {
+          "code": "payroll:bank_export",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/bank/BankBatchDetails.tsx",
+        "sha256": "754458f40e9548b20785746f56de9c7fc4a694319e87f502dd150863aa423e8d"
+      }
+    },
+    {
+      "id": "bank-prepare",
+      "title": "Review and freeze a salary payment batch",
+      "moduleCode": "PAYROLL",
+      "route": "/payroll/pay",
+      "requiredPermissions": [
+        {
+          "code": "payroll:bank_prepare",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/bank/BankBatchPrepare.tsx",
+        "sha256": "2f1da61edd2c03b67518f0ffe249119dc4ecec82e16dc92a0310df400ac41634"
+      }
+    },
+    {
+      "id": "bank-reconcile",
+      "title": "Reconcile paid, failed and unknown salary payments",
+      "moduleCode": "PAYROLL",
+      "route": "/payroll/pay",
+      "requiredPermissions": [
+        {
+          "code": "payroll:bank_reconcile",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/bank/BankReconcileForm.tsx",
+        "sha256": "c473c0167c77614f7eaad35b1293bc84846b84085680afd5eac724506cb081af"
+      }
+    },
+    {
+      "id": "bank-template",
+      "title": "Configure a salary CSV template",
+      "moduleCode": "PAYROLL",
+      "route": "/payroll/pay",
+      "requiredPermissions": [
+        {
+          "code": "payroll:bank_configure",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/bank/BankTemplateEditor.tsx",
+        "sha256": "a7f093d3e26c7ebf8f5c6955f8ea5482e716bf01cecfde6a3f320eb63ee39d28"
+      }
+    },
+    {
+      "id": "dashboard-dashboard-punch",
+      "title": "Record attendance",
+      "moduleCode": "EMPLOYEE",
+      "route": "/dashboard",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/dashboard/guidance/DashboardTour.ts",
+        "sha256": "63f3b63dd898de796e2de31df1d2bb7aede514f70309085cacfee03d6416918c",
+        "stepId": "dashboard-punch"
+      }
+    },
+    {
+      "id": "dashboard-dashboard-quick-access",
+      "title": "Open common tools",
+      "moduleCode": "EMPLOYEE",
+      "route": "/dashboard",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/dashboard/guidance/DashboardTour.ts",
+        "sha256": "63f3b63dd898de796e2de31df1d2bb7aede514f70309085cacfee03d6416918c",
+        "stepId": "dashboard-quick-access"
+      }
+    },
+    {
+      "id": "dashboard-dashboard-request-leave",
+      "title": "Start a leave request",
+      "moduleCode": "EMPLOYEE",
+      "route": "/dashboard",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/dashboard/guidance/DashboardTour.ts",
+        "sha256": "63f3b63dd898de796e2de31df1d2bb7aede514f70309085cacfee03d6416918c",
+        "stepId": "dashboard-request-leave"
+      }
+    },
+    {
+      "id": "dashboard-dashboard-welcome",
+      "title": "Your Home page",
+      "moduleCode": "EMPLOYEE",
+      "route": "/dashboard",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/dashboard/guidance/DashboardTour.ts",
+        "sha256": "63f3b63dd898de796e2de31df1d2bb7aede514f70309085cacfee03d6416918c",
+        "stepId": "dashboard-welcome"
+      }
+    },
+    {
+      "id": "dashboard-dashboard-your-day",
+      "title": "Review your attendance and leave",
+      "moduleCode": "EMPLOYEE",
+      "route": "/dashboard",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/dashboard/guidance/DashboardTour.ts",
+        "sha256": "63f3b63dd898de796e2de31df1d2bb7aede514f70309085cacfee03d6416918c",
+        "stepId": "dashboard-your-day"
+      }
+    },
+    {
+      "id": "employee-export",
+      "title": "Download permitted employee data",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/employees",
+      "requiredPermissions": [
+        {
+          "code": "employee:read",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/components/EmployeeExportButton.tsx",
+        "sha256": "579b2fc55b6f9440d1b18946e0320e9dda52bba60e38362f806ca8ece1950668"
+      }
+    },
+    {
+      "id": "employee-next-code",
+      "title": "Create an employee with the next code",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/employees",
+      "requiredPermissions": [
+        {
+          "code": "employee:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/components/CreateEmployeeModal.tsx",
+        "sha256": "fae9a80462e60c9657d62a215e0a3a2dbd8fdd9971f700b0e72506b228e3c000"
+      }
+    },
+    {
+      "id": "expense-submit",
+      "title": "Submit expense",
+      "moduleCode": "EXPENSE",
+      "route": "/expenses",
+      "requiredPermissions": [
+        {
+          "code": "expense:submit",
+          "scopes": [
+            "SELF",
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [
+        {
+          "version": "75b72504b1567da0dc3f0f96190b6f614de11355cec5310798f9883a4441c67a",
+          "src": "/video-guides/assets/75b72504b1567da0dc3f0f96190b6f614de11355cec5310798f9883a4441c67a.mp4",
+          "captionSrc": "/video-guides/assets/9020221fda48385be99bdc9fc0357ce6933ed9e589a6ef172ef4ee1bc2326fb5.vtt",
+          "transcript": [
+            "Open Expense Claims.",
+            "Select Submit Expense to add your claim.",
+            "Choose the expense category and review its policy limits.",
+            "Describe the expense clearly.",
+            "Enter the amount shown on your receipt.",
+            "Check the currency.",
+            "Choose the date the expense was incurred.",
+            "Attach a receipt. It is required for every claim.",
+            "Review the details and submit your claim.",
+            "Track your claim’s status in Expense Claims."
+          ],
+          "durationSeconds": 21.47,
+          "language": "en",
+          "disclosure": "demo",
+          "recordedAt": "2026-10-17T07:11:30.981Z",
+          "sourceRun": "20261017071130"
+        }
+      ]
+    },
+    {
+      "id": "expense-travel-approve",
+      "title": "Approve expense and travel",
+      "moduleCode": "EXPENSE",
+      "route": "/expenses",
+      "requiredPermissions": [
+        {
+          "code": "expense:approve",
+          "scopes": [
+            "TEAM",
+            "DEPARTMENT",
+            "ALL"
+          ]
+        },
+        {
+          "code": "travel:approve",
+          "scopes": [
+            "TEAM",
+            "DEPARTMENT",
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [
+        {
+          "version": "a263cc4f09b10bb7a2bb8989588f5a8eef4b3e53c60426c63e99e27d8d8c0123",
+          "src": "/video-guides/assets/a263cc4f09b10bb7a2bb8989588f5a8eef4b3e53c60426c63e99e27d8d8c0123.mp4",
+          "captionSrc": "/video-guides/assets/d592372b642fe2edfbe0c6b9cf10c17bb5868155f4adeda367f68efcb0691140.vtt",
+          "transcript": [
+            "Open Expense Claims.",
+            "Review the submitted expense amount and receipt.",
+            "Select Approve for the expense assigned to you.",
+            "Check the approved amount. Adjust it only for a partial approval.",
+            "Submit your expense approval.",
+            "Your approval step was recorded. Another approver is still required.",
+            "Switch to Travel Requests to review a trip.",
+            "Review the travel dates, estimate and supporting document.",
+            "Select Approve for the trip assigned to you.",
+            "Your approval step was recorded. Another approver is still required."
+          ],
+          "durationSeconds": 19.2,
+          "language": "en",
+          "disclosure": "demo",
+          "recordedAt": "2026-10-17T07:11:30.981Z",
+          "sourceRun": "20261017071130"
+        }
+      ]
+    },
+    {
+      "id": "expenses-expense-approval-result",
+      "title": "Review expense approval results",
+      "moduleCode": "EMPLOYEE",
+      "route": "/expenses",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/expenses/guidance/ExpensesPageTour.ts",
+        "sha256": "cbb57be4b2b27b241084369fe95099fe2f7fc217a2ac54da3e477a261f03abdf",
+        "stepId": "expense-approval-result"
+      }
+    },
+    {
+      "id": "expenses-expense-category-management",
+      "title": "Configure expense categories",
+      "moduleCode": "EMPLOYEE",
+      "route": "/expenses",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/expenses/guidance/ExpensesPageTour.ts",
+        "sha256": "cbb57be4b2b27b241084369fe95099fe2f7fc217a2ac54da3e477a261f03abdf",
+        "stepId": "expense-category-management"
+      }
+    },
+    {
+      "id": "expenses-expense-payment-result",
+      "title": "Record an expense payment",
+      "moduleCode": "EMPLOYEE",
+      "route": "/expenses",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/expenses/guidance/ExpensesPageTour.ts",
+        "sha256": "cbb57be4b2b27b241084369fe95099fe2f7fc217a2ac54da3e477a261f03abdf",
+        "stepId": "expense-payment-result"
+      }
+    },
+    {
+      "id": "expenses-expense-submit-claim",
+      "title": "Submit an expense claim",
+      "moduleCode": "EMPLOYEE",
+      "route": "/expenses",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/expenses/guidance/ExpensesPageTour.ts",
+        "sha256": "cbb57be4b2b27b241084369fe95099fe2f7fc217a2ac54da3e477a261f03abdf",
+        "stepId": "expense-submit-claim"
+      }
+    },
+    {
+      "id": "expenses-expenses-sections",
+      "title": "Choose expense or travel requests",
+      "moduleCode": "EMPLOYEE",
+      "route": "/expenses",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/expenses/guidance/ExpensesPageTour.ts",
+        "sha256": "cbb57be4b2b27b241084369fe95099fe2f7fc217a2ac54da3e477a261f03abdf",
+        "stepId": "expenses-sections"
+      }
+    },
+    {
+      "id": "expenses-travel-approval-result",
+      "title": "Review travel approval results",
+      "moduleCode": "EMPLOYEE",
+      "route": "/expenses",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/expenses/guidance/ExpensesPageTour.ts",
+        "sha256": "cbb57be4b2b27b241084369fe95099fe2f7fc217a2ac54da3e477a261f03abdf",
+        "stepId": "travel-approval-result"
+      }
+    },
+    {
+      "id": "expenses-travel-submit-request",
+      "title": "Request business travel",
+      "moduleCode": "EMPLOYEE",
+      "route": "/expenses",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/expenses/guidance/ExpensesPageTour.ts",
+        "sha256": "cbb57be4b2b27b241084369fe95099fe2f7fc217a2ac54da3e477a261f03abdf",
+        "stepId": "travel-submit-request"
+      }
+    },
+    {
+      "id": "fnf-review",
+      "title": "Review full and final settlement sources",
+      "moduleCode": "PAYROLL",
+      "route": "/workplace/onboarding",
+      "requiredPermissions": [
+        {
+          "code": "payroll:fnf_prepare",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [],
+      "source": {
+        "file": "src/modules/loans/FnfFinanceReview.tsx",
+        "sha256": "174dab17726a20baeee4eb028adbcc50bd6e3848aa7bcbb8729cc3f2b5341f1c"
+      }
+    },
+    {
+      "id": "hr-attendance-hr-attendance-add-segment",
+      "title": "Understand an attendance entry",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/attendance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrAttendanceManagementPageTour.ts",
+        "sha256": "fe9be530c4a06c69f7b51816bafbc26d59cfed4d6e142f2f103b7154f44bfb10",
+        "stepId": "hr-attendance-add-segment"
+      }
+    },
+    {
+      "id": "hr-attendance-hr-attendance-adjust-segment",
+      "title": "Understand an attendance correction",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/attendance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrAttendanceManagementPageTour.ts",
+        "sha256": "fe9be530c4a06c69f7b51816bafbc26d59cfed4d6e142f2f103b7154f44bfb10",
+        "stepId": "hr-attendance-adjust-segment"
+      }
+    },
+    {
+      "id": "hr-attendance-hr-attendance-filters",
+      "title": "Filter attendance records",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/attendance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrAttendanceManagementPageTour.ts",
+        "sha256": "fe9be530c4a06c69f7b51816bafbc26d59cfed4d6e142f2f103b7154f44bfb10",
+        "stepId": "hr-attendance-filters"
+      }
+    },
+    {
+      "id": "hr-attendance-hr-attendance-records",
+      "title": "Review attendance and regularization status",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/attendance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrAttendanceManagementPageTour.ts",
+        "sha256": "fe9be530c4a06c69f7b51816bafbc26d59cfed4d6e142f2f103b7154f44bfb10",
+        "stepId": "hr-attendance-records"
+      }
+    },
+    {
+      "id": "hr-attendance-hr-attendance-refresh",
+      "title": "Refresh the current attendance view",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/attendance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrAttendanceManagementPageTour.ts",
+        "sha256": "fe9be530c4a06c69f7b51816bafbc26d59cfed4d6e142f2f103b7154f44bfb10",
+        "stepId": "hr-attendance-refresh"
+      }
+    },
+    {
+      "id": "hr-hr-workbench-links",
+      "title": "Open the HR workbench pages",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrHomePageTour.ts",
+        "sha256": "00538f8a2eaaa4e3534fc96e7016128ee10e05d301183a4cd3650f08bde3f923",
+        "stepId": "hr-workbench-links"
+      }
+    },
+    {
+      "id": "hr-leaves-hr-leaves-application",
+      "title": "Understand the leave application form",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/leaves",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrLeavesPageTour.ts",
+        "sha256": "fd747b8c86c866ab2289adba0d70d66c24524b38e6b7bc45f17baca49d59fdac",
+        "stepId": "hr-leaves-application"
+      }
+    },
+    {
+      "id": "hr-leaves-hr-leaves-approval",
+      "title": "Understand approval and rejection",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/leaves",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrLeavesPageTour.ts",
+        "sha256": "fd747b8c86c866ab2289adba0d70d66c24524b38e6b7bc45f17baca49d59fdac",
+        "stepId": "hr-leaves-approval"
+      }
+    },
+    {
+      "id": "hr-leaves-hr-leaves-comp-off",
+      "title": "Review comp-off credit decisions",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/leaves",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrLeavesPageTour.ts",
+        "sha256": "fd747b8c86c866ab2289adba0d70d66c24524b38e6b7bc45f17baca49d59fdac",
+        "stepId": "hr-leaves-comp-off"
+      }
+    },
+    {
+      "id": "hr-leaves-hr-leaves-queue",
+      "title": "Review leave requests",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/leaves",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrLeavesPageTour.ts",
+        "sha256": "fd747b8c86c866ab2289adba0d70d66c24524b38e6b7bc45f17baca49d59fdac",
+        "stepId": "hr-leaves-queue"
+      }
+    },
+    {
+      "id": "hr-leaves-hr-leaves-rejection",
+      "title": "Understand leave rejection",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/leaves",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrLeavesPageTour.ts",
+        "sha256": "fd747b8c86c866ab2289adba0d70d66c24524b38e6b7bc45f17baca49d59fdac",
+        "stepId": "hr-leaves-rejection"
+      }
+    },
+    {
+      "id": "hr-leaves-hr-leaves-settings",
+      "title": "Open leave and holiday setup",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/leaves",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrLeavesPageTour.ts",
+        "sha256": "fd747b8c86c866ab2289adba0d70d66c24524b38e6b7bc45f17baca49d59fdac",
+        "stepId": "hr-leaves-settings"
+      }
+    },
+    {
+      "id": "hr-leaves-hr-leaves-workflow-history",
+      "title": "Read leave request history",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/leaves",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrLeavesPageTour.ts",
+        "sha256": "fd747b8c86c866ab2289adba0d70d66c24524b38e6b7bc45f17baca49d59fdac",
+        "stepId": "hr-leaves-workflow-history"
+      }
+    },
+    {
+      "id": "hr-people-employees-add-dialog",
+      "title": "Understand employee creation",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/people",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminEmployeesPageTour.ts",
+        "sha256": "74b1335c096dd3aaaa63a84be480ff0edbb91832772f65a36b1e02019d378846",
+        "stepId": "employees-add-dialog"
+      }
+    },
+    {
+      "id": "hr-people-employees-edit-dialog",
+      "title": "Understand employee updates",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/people",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminEmployeesPageTour.ts",
+        "sha256": "74b1335c096dd3aaaa63a84be480ff0edbb91832772f65a36b1e02019d378846",
+        "stepId": "employees-edit-dialog"
+      }
+    },
+    {
+      "id": "hr-people-employees-list",
+      "title": "Review the employee directory",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/people",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminEmployeesPageTour.ts",
+        "sha256": "74b1335c096dd3aaaa63a84be480ff0edbb91832772f65a36b1e02019d378846",
+        "stepId": "employees-list"
+      }
+    },
+    {
+      "id": "hr-timesheet-assignments-hr-timesheet-project-assignment-editor",
+      "title": "Choose an employee and allowed projects",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/timesheet-assignments",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrTimesheetProjectAssignmentsPageTour.ts",
+        "sha256": "ccecc79f767f73c48449488e30201a09a609ab8231e243f18f087683506029df",
+        "stepId": "hr-timesheet-project-assignment-editor"
+      }
+    },
+    {
+      "id": "hr-timesheets-hr-timesheets-approval",
+      "title": "Understand timesheet approval",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/timesheets",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrTimesheetsPageTour.ts",
+        "sha256": "ad33baf7d889b055072ad773a90d9bd521334b5e105306cfca92e180fb4b50ed",
+        "stepId": "hr-timesheets-approval"
+      }
+    },
+    {
+      "id": "hr-timesheets-hr-timesheets-details-dialog",
+      "title": "Review timesheet details",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/timesheets",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrTimesheetsPageTour.ts",
+        "sha256": "ad33baf7d889b055072ad773a90d9bd521334b5e105306cfca92e180fb4b50ed",
+        "stepId": "hr-timesheets-details-dialog"
+      }
+    },
+    {
+      "id": "hr-timesheets-hr-timesheets-filters",
+      "title": "Choose which submissions to review",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/timesheets",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrTimesheetsPageTour.ts",
+        "sha256": "ad33baf7d889b055072ad773a90d9bd521334b5e105306cfca92e180fb4b50ed",
+        "stepId": "hr-timesheets-filters"
+      }
+    },
+    {
+      "id": "hr-timesheets-hr-timesheets-queue",
+      "title": "Review submitted timesheets",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/timesheets",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrTimesheetsPageTour.ts",
+        "sha256": "ad33baf7d889b055072ad773a90d9bd521334b5e105306cfca92e180fb4b50ed",
+        "stepId": "hr-timesheets-queue"
+      }
+    },
+    {
+      "id": "hr-timesheets-hr-timesheets-rejection",
+      "title": "Understand timesheet rejection",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/timesheets",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/guidance/HrTimesheetsPageTour.ts",
+        "sha256": "ad33baf7d889b055072ad773a90d9bd521334b5e105306cfca92e180fb4b50ed",
+        "stepId": "hr-timesheets-rejection"
+      }
+    },
+    {
+      "id": "insights-insights-pending-requests",
+      "title": "Review pending requests",
+      "moduleCode": "EMPLOYEE",
+      "route": "/insights",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/insights/guidance/InsightsTour.ts",
+        "sha256": "3ef24a38443fb5f0bf55670a1a5de47bf563e69ba12a8ff7388f8542830cbcbd",
+        "stepId": "insights-pending-requests"
+      }
+    },
+    {
+      "id": "insights-insights-period",
+      "title": "Set the reporting period",
+      "moduleCode": "EMPLOYEE",
+      "route": "/insights",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/insights/guidance/InsightsTour.ts",
+        "sha256": "3ef24a38443fb5f0bf55670a1a5de47bf563e69ba12a8ff7388f8542830cbcbd",
+        "stepId": "insights-period"
+      }
+    },
+    {
+      "id": "insights-insights-refresh",
+      "title": "Refresh HR metrics",
+      "moduleCode": "EMPLOYEE",
+      "route": "/insights",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/insights/guidance/InsightsTour.ts",
+        "sha256": "3ef24a38443fb5f0bf55670a1a5de47bf563e69ba12a8ff7388f8542830cbcbd",
+        "stepId": "insights-refresh"
+      }
+    },
+    {
+      "id": "insights-insights-report-details",
+      "title": "Open period records",
+      "moduleCode": "EMPLOYEE",
+      "route": "/insights",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/insights/guidance/InsightsTour.ts",
+        "sha256": "3ef24a38443fb5f0bf55670a1a5de47bf563e69ba12a8ff7388f8542830cbcbd",
+        "stepId": "insights-report-details"
+      }
+    },
+    {
+      "id": "insights-insights-tabs",
+      "title": "Choose an insights view",
+      "moduleCode": "EMPLOYEE",
+      "route": "/insights",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/insights/guidance/InsightsTour.ts",
+        "sha256": "3ef24a38443fb5f0bf55670a1a5de47bf563e69ba12a8ff7388f8542830cbcbd",
+        "stepId": "insights-tabs"
+      }
+    },
+    {
+      "id": "insights-insights-workplace",
+      "title": "Workplace insights",
+      "moduleCode": "EMPLOYEE",
+      "route": "/insights",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/insights/guidance/InsightsTour.ts",
+        "sha256": "3ef24a38443fb5f0bf55670a1a5de47bf563e69ba12a8ff7388f8542830cbcbd",
+        "stepId": "insights-workplace"
+      }
+    },
+    {
+      "id": "leave-apply",
+      "title": "Apply for leave",
+      "moduleCode": "LEAVE",
+      "route": "/leave",
+      "requiredPermissions": [
+        {
+          "code": "leave:submit",
+          "scopes": [
+            "SELF",
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [
+        {
+          "version": "4f1a6c5a6f361c0149c9d1ae8ddd580cabf86a0cbf117648e8f688d6cfc21b4a",
+          "src": "/video-guides/assets/4f1a6c5a6f361c0149c9d1ae8ddd580cabf86a0cbf117648e8f688d6cfc21b4a.mp4",
+          "captionSrc": "/video-guides/assets/b709cfea4ef3ac3714b26f8c3196c31fc85781aa92fe958e8f7d9bad494453bf.vtt",
+          "transcript": [
+            "Review your leave balance before applying.",
+            "Select Apply for leave.",
+            "Choose the leave type for your request.",
+            "Choose the first leave date.",
+            "Choose the last leave date.",
+            "Enter a short reason for your leave.",
+            "Review the calculated leave days, then submit your application.",
+            "Your submitted leave appears here with its current status."
+          ],
+          "durationSeconds": 18.03,
+          "language": "en",
+          "disclosure": "demo",
+          "recordedAt": "2026-10-17T07:16:24.498Z",
+          "sourceRun": "20261017071624"
+        }
+      ]
+    },
+    {
+      "id": "leave-approve",
+      "title": "Approve leave",
+      "moduleCode": "LEAVE",
+      "route": "/hr/leaves",
+      "requiredPermissions": [
+        {
+          "code": "leave:approve",
+          "scopes": [
+            "TEAM",
+            "DEPARTMENT",
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [
+        {
+          "version": "27734d1fe8a09316dbd12cb7f780f429597ee22cc6b5ffd5960fe8526a036c1a",
+          "src": "/video-guides/assets/27734d1fe8a09316dbd12cb7f780f429597ee22cc6b5ffd5960fe8526a036c1a.mp4",
+          "captionSrc": "/video-guides/assets/d255a007e8ab71d0f60b0c827092e008d38cf6d135d518fc13d2871318b19d56.vtt",
+          "transcript": [
+            "As a manager or HR approver, open Leave approvals.",
+            "Use the request table to review the submitted application.",
+            "Review the employee, leave dates, reason and current status.",
+            "Select Approve for the request assigned to you.",
+            "Approval recorded. Review the updated request status."
+          ],
+          "durationSeconds": 9.6,
+          "language": "en",
+          "disclosure": "demo",
+          "recordedAt": "2026-10-17T07:16:24.498Z",
+          "sourceRun": "20261017071624"
+        }
+      ]
+    },
+    {
+      "id": "leave-half-day-transition",
+      "title": "Review historical leave days before activation",
+      "moduleCode": "LEAVE",
+      "route": "/admin/leave-settings",
+      "requiredPermissions": [
+        {
+          "code": "leave:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/components/LeaveDayTransition.tsx",
+        "sha256": "79c86e9e3f2dab26d3074a096ae47747a82d20ee2e6ff1172cf35bc348ae5d8d"
+      }
+    },
+    {
+      "id": "leave-holidays-leave-holidays-list",
+      "title": "Review company holidays",
+      "moduleCode": "EMPLOYEE",
+      "route": "/leave/holidays",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/leave/guidance/LeaveHolidaysPageTour.ts",
+        "sha256": "169fd6c4b22f81874ac089bf26784fb54471f3ad3ff070784830663ac8811eb2",
+        "stepId": "leave-holidays-list"
+      }
+    },
+    {
+      "id": "leave-holidays-leave-holidays-navigation",
+      "title": "Leave calendar and holidays",
+      "moduleCode": "EMPLOYEE",
+      "route": "/leave/holidays",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/leave/guidance/LeaveHolidaysPageTour.ts",
+        "sha256": "169fd6c4b22f81874ac089bf26784fb54471f3ad3ff070784830663ac8811eb2",
+        "stepId": "leave-holidays-navigation"
+      }
+    },
+    {
+      "id": "leave-holidays-leave-holidays-year",
+      "title": "Choose a holiday year",
+      "moduleCode": "EMPLOYEE",
+      "route": "/leave/holidays",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/leave/guidance/LeaveHolidaysPageTour.ts",
+        "sha256": "169fd6c4b22f81874ac089bf26784fb54471f3ad3ff070784830663ac8811eb2",
+        "stepId": "leave-holidays-year"
+      }
+    },
+    {
+      "id": "leave-leave-apply-dialog",
+      "title": "Understand the leave application form",
+      "moduleCode": "EMPLOYEE",
+      "route": "/leave",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/leave/guidance/LeavePageTour.ts",
+        "sha256": "001ff993a180ada65642c79793ae5a80c0d25c217fd2efa6bb628c20961d3a96",
+        "stepId": "leave-apply-dialog"
+      }
+    },
+    {
+      "id": "leave-leave-balances",
+      "title": "Review leave balances",
+      "moduleCode": "EMPLOYEE",
+      "route": "/leave",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/leave/guidance/LeavePageTour.ts",
+        "sha256": "001ff993a180ada65642c79793ae5a80c0d25c217fd2efa6bb628c20961d3a96",
+        "stepId": "leave-balances"
+      }
+    },
+    {
+      "id": "leave-leave-comp-off-request",
+      "title": "Understand a comp-off request",
+      "moduleCode": "EMPLOYEE",
+      "route": "/leave",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/leave/guidance/LeavePageTour.ts",
+        "sha256": "001ff993a180ada65642c79793ae5a80c0d25c217fd2efa6bb628c20961d3a96",
+        "stepId": "leave-comp-off-request"
+      }
+    },
+    {
+      "id": "leave-leave-holiday-reference",
+      "title": "Review holiday and leave-type references",
+      "moduleCode": "EMPLOYEE",
+      "route": "/leave",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/leave/guidance/LeavePageTour.ts",
+        "sha256": "001ff993a180ada65642c79793ae5a80c0d25c217fd2efa6bb628c20961d3a96",
+        "stepId": "leave-holiday-reference"
+      }
+    },
+    {
+      "id": "leave-leave-management-settings",
+      "title": "Manage leave policy",
+      "moduleCode": "EMPLOYEE",
+      "route": "/leave",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/leave/guidance/LeavePageTour.ts",
+        "sha256": "001ff993a180ada65642c79793ae5a80c0d25c217fd2efa6bb628c20961d3a96",
+        "stepId": "leave-management-settings"
+      }
+    },
+    {
+      "id": "leave-leave-refresh",
+      "title": "Refresh leave information",
+      "moduleCode": "EMPLOYEE",
+      "route": "/leave",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/leave/guidance/LeavePageTour.ts",
+        "sha256": "001ff993a180ada65642c79793ae5a80c0d25c217fd2efa6bb628c20961d3a96",
+        "stepId": "leave-refresh"
+      }
+    },
+    {
+      "id": "leave-leave-requests",
+      "title": "Review leave requests",
+      "moduleCode": "EMPLOYEE",
+      "route": "/leave",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/leave/guidance/LeavePageTour.ts",
+        "sha256": "001ff993a180ada65642c79793ae5a80c0d25c217fd2efa6bb628c20961d3a96",
+        "stepId": "leave-requests"
+      }
+    },
+    {
+      "id": "leave-team-calendar-leave-team-calendar-controls",
+      "title": "Choose a calendar month",
+      "moduleCode": "EMPLOYEE",
+      "route": "/leave/team-calendar",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/leave/guidance/LeaveTeamCalendarPageTour.ts",
+        "sha256": "618ae6a8ace0bc4e44f00df65ee2df7583e07733869cc7d890b3a10cb718c18b",
+        "stepId": "leave-team-calendar-controls"
+      }
+    },
+    {
+      "id": "leave-team-calendar-leave-team-calendar-grid",
+      "title": "Read the team calendar",
+      "moduleCode": "EMPLOYEE",
+      "route": "/leave/team-calendar",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/leave/guidance/LeaveTeamCalendarPageTour.ts",
+        "sha256": "618ae6a8ace0bc4e44f00df65ee2df7583e07733869cc7d890b3a10cb718c18b",
+        "stepId": "leave-team-calendar-grid"
+      }
+    },
+    {
+      "id": "leave-team-calendar-leave-team-calendar-navigation",
+      "title": "Leave calendar and holidays",
+      "moduleCode": "EMPLOYEE",
+      "route": "/leave/team-calendar",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/leave/guidance/LeaveTeamCalendarPageTour.ts",
+        "sha256": "618ae6a8ace0bc4e44f00df65ee2df7583e07733869cc7d890b3a10cb718c18b",
+        "stepId": "leave-team-calendar-navigation"
+      }
+    },
+    {
+      "id": "loans-admin-loan-admin-accounts",
+      "title": "Review loan accounts",
+      "moduleCode": "EMPLOYEE",
+      "route": "/loans/admin",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/loans/guidance/LoanTours.ts",
+        "sha256": "b442ffb2209321444fd99e8004c45edf2f127a4bd2f657ed7b4eb449ad6ac367",
+        "stepId": "loan-admin-accounts"
+      }
+    },
+    {
+      "id": "loans-admin-loan-admin-payments",
+      "title": "Record payments and deductions",
+      "moduleCode": "EMPLOYEE",
+      "route": "/loans/admin",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/loans/guidance/LoanTours.ts",
+        "sha256": "b442ffb2209321444fd99e8004c45edf2f127a4bd2f657ed7b4eb449ad6ac367",
+        "stepId": "loan-admin-payments"
+      }
+    },
+    {
+      "id": "loans-admin-loan-admin-requests",
+      "title": "Review loan requests",
+      "moduleCode": "EMPLOYEE",
+      "route": "/loans/admin",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/loans/guidance/LoanTours.ts",
+        "sha256": "b442ffb2209321444fd99e8004c45edf2f127a4bd2f657ed7b4eb449ad6ac367",
+        "stepId": "loan-admin-requests"
+      }
+    },
+    {
+      "id": "loans-my-my-loans-balances",
+      "title": "Review your loan account",
+      "moduleCode": "EMPLOYEE",
+      "route": "/loans/my",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/loans/guidance/LoanTours.ts",
+        "sha256": "b442ffb2209321444fd99e8004c45edf2f127a4bd2f657ed7b4eb449ad6ac367",
+        "stepId": "my-loans-balances"
+      }
+    },
+    {
+      "id": "loans-my-my-loans-requests",
+      "title": "Request a loan",
+      "moduleCode": "EMPLOYEE",
+      "route": "/loans/my",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/loans/guidance/LoanTours.ts",
+        "sha256": "b442ffb2209321444fd99e8004c45edf2f127a4bd2f657ed7b4eb449ad6ac367",
+        "stepId": "my-loans-requests"
+      }
+    },
+    {
+      "id": "loans-policies-loan-policy-publish",
+      "title": "Publish a company loan policy",
+      "moduleCode": "EMPLOYEE",
+      "route": "/loans/policies",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/loans/guidance/LoanTours.ts",
+        "sha256": "b442ffb2209321444fd99e8004c45edf2f127a4bd2f657ed7b4eb449ad6ac367",
+        "stepId": "loan-policy-publish"
+      }
+    },
+    {
+      "id": "loans-policies-loan-policy-versions",
+      "title": "Review policy versions",
+      "moduleCode": "EMPLOYEE",
+      "route": "/loans/policies",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/loans/guidance/LoanTours.ts",
+        "sha256": "b442ffb2209321444fd99e8004c45edf2f127a4bd2f657ed7b4eb449ad6ac367",
+        "stepId": "loan-policy-versions"
+      }
+    },
+    {
+      "id": "login",
+      "title": "Sign in",
+      "moduleCode": "EMPLOYEE",
+      "route": "/login",
+      "requiredPermissions": [],
+      "versions": [
+        {
+          "version": "5bf1739c1890cd88b9263ad52a9ad9ddd2375e7de1c44f51c639db2816e62db7",
+          "src": "/video-guides/assets/5bf1739c1890cd88b9263ad52a9ad9ddd2375e7de1c44f51c639db2816e62db7.mp4",
+          "captionSrc": "/video-guides/assets/57aa5674385ac11a9865feb0a1d12110b75c241f3574346f9277e5b76da5ad9e.vtt",
+          "transcript": [
+            "Open your organization’s HRMS sign-in page.",
+            "Enter your email, mobile number or unique name.",
+            "Enter your password. Keep it private.",
+            "Enter the verification code shown above.",
+            "Select Sign in to open your workspace.",
+            "You are signed in. Use Home and the workspace menu to get started."
+          ],
+          "durationSeconds": 12.43,
+          "language": "en",
+          "disclosure": "demo",
+          "recordedAt": "2026-10-17T07:15:21.689Z",
+          "sourceRun": "20261017071521"
+        }
+      ]
+    },
+    {
+      "id": "my-work-completed-my-work-completed-list",
+      "title": "Completed work",
+      "moduleCode": "EMPLOYEE",
+      "route": "/my-work/completed",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/my-work/guidance/MyWorkTour.ts",
+        "sha256": "fcfa74f5c9967dbb9fc5aaec9f093d40c632ac05f43547357997903bdc3946df",
+        "stepId": "my-work-completed-list"
+      }
+    },
+    {
+      "id": "my-work-completed-my-work-completed-refresh",
+      "title": "Refresh the archive",
+      "moduleCode": "EMPLOYEE",
+      "route": "/my-work/completed",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/my-work/guidance/MyWorkTour.ts",
+        "sha256": "fcfa74f5c9967dbb9fc5aaec9f093d40c632ac05f43547357997903bdc3946df",
+        "stepId": "my-work-completed-refresh"
+      }
+    },
+    {
+      "id": "my-work-completed-my-work-view-review",
+      "title": "Reopen an appraisal record",
+      "moduleCode": "EMPLOYEE",
+      "route": "/my-work/completed",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/my-work/guidance/MyWorkTour.ts",
+        "sha256": "fcfa74f5c9967dbb9fc5aaec9f093d40c632ac05f43547357997903bdc3946df",
+        "stepId": "my-work-view-review"
+      }
+    },
+    {
+      "id": "my-work-tasks-my-work-performance",
+      "title": "Open performance work",
+      "moduleCode": "EMPLOYEE",
+      "route": "/my-work/tasks",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/my-work/guidance/MyWorkTour.ts",
+        "sha256": "fcfa74f5c9967dbb9fc5aaec9f093d40c632ac05f43547357997903bdc3946df",
+        "stepId": "my-work-performance"
+      }
+    },
+    {
+      "id": "my-work-tasks-my-work-survey",
+      "title": "Open an available survey",
+      "moduleCode": "EMPLOYEE",
+      "route": "/my-work/tasks",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/my-work/guidance/MyWorkTour.ts",
+        "sha256": "fcfa74f5c9967dbb9fc5aaec9f093d40c632ac05f43547357997903bdc3946df",
+        "stepId": "my-work-survey"
+      }
+    },
+    {
+      "id": "my-work-tasks-my-work-task-list",
+      "title": "Your open tasks",
+      "moduleCode": "EMPLOYEE",
+      "route": "/my-work/tasks",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/my-work/guidance/MyWorkTour.ts",
+        "sha256": "fcfa74f5c9967dbb9fc5aaec9f093d40c632ac05f43547357997903bdc3946df",
+        "stepId": "my-work-task-list"
+      }
+    },
+    {
+      "id": "my-work-tasks-my-work-task-refresh",
+      "title": "Refresh your task list",
+      "moduleCode": "EMPLOYEE",
+      "route": "/my-work/tasks",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/my-work/guidance/MyWorkTour.ts",
+        "sha256": "fcfa74f5c9967dbb9fc5aaec9f093d40c632ac05f43547357997903bdc3946df",
+        "stepId": "my-work-task-refresh"
+      }
+    },
+    {
+      "id": "notifications-notifications-admin-console",
+      "title": "Manage notification delivery",
+      "moduleCode": "EMPLOYEE",
+      "route": "/notifications",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/notifications/guidance/NotificationsTour.ts",
+        "sha256": "1d8f0571c7cae085f96c4a4c2eedfc5ae729eb55ec97168b988324e605f2bb85",
+        "stepId": "notifications-admin-console"
+      }
+    },
+    {
+      "id": "notifications-notifications-compose-announcement",
+      "title": "Create an announcement",
+      "moduleCode": "EMPLOYEE",
+      "route": "/notifications",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/notifications/guidance/NotificationsTour.ts",
+        "sha256": "1d8f0571c7cae085f96c4a4c2eedfc5ae729eb55ec97168b988324e605f2bb85",
+        "stepId": "notifications-compose-announcement"
+      }
+    },
+    {
+      "id": "notifications-notifications-compose-team-post",
+      "title": "Create a team post",
+      "moduleCode": "EMPLOYEE",
+      "route": "/notifications",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/notifications/guidance/NotificationsTour.ts",
+        "sha256": "1d8f0571c7cae085f96c4a4c2eedfc5ae729eb55ec97168b988324e605f2bb85",
+        "stepId": "notifications-compose-team-post"
+      }
+    },
+    {
+      "id": "notifications-notifications-mark-all-read",
+      "title": "Mark private alerts read",
+      "moduleCode": "EMPLOYEE",
+      "route": "/notifications",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/notifications/guidance/NotificationsTour.ts",
+        "sha256": "1d8f0571c7cae085f96c4a4c2eedfc5ae729eb55ec97168b988324e605f2bb85",
+        "stepId": "notifications-mark-all-read"
+      }
+    },
+    {
+      "id": "notifications-notifications-preferences",
+      "title": "Adjust your notification preferences",
+      "moduleCode": "EMPLOYEE",
+      "route": "/notifications",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/notifications/guidance/NotificationsTour.ts",
+        "sha256": "1d8f0571c7cae085f96c4a4c2eedfc5ae729eb55ec97168b988324e605f2bb85",
+        "stepId": "notifications-preferences"
+      }
+    },
+    {
+      "id": "notifications-notifications-private-filter",
+      "title": "Filter private alerts",
+      "moduleCode": "EMPLOYEE",
+      "route": "/notifications",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/notifications/guidance/NotificationsTour.ts",
+        "sha256": "1d8f0571c7cae085f96c4a4c2eedfc5ae729eb55ec97168b988324e605f2bb85",
+        "stepId": "notifications-private-filter"
+      }
+    },
+    {
+      "id": "notifications-notifications-tabs",
+      "title": "Switch notification lists",
+      "moduleCode": "EMPLOYEE",
+      "route": "/notifications",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/notifications/guidance/NotificationsTour.ts",
+        "sha256": "1d8f0571c7cae085f96c4a4c2eedfc5ae729eb55ec97168b988324e605f2bb85",
+        "stepId": "notifications-tabs"
+      }
+    },
+    {
+      "id": "organization-access-organization-personal-access",
+      "title": "Your organization identity",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization-access",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization-workspace/OrganizationPageTours.ts",
+        "sha256": "1daaae87459d9ef63859fa9df2060737b8974ce6386274db7b02a39b22fd8a76",
+        "stepId": "organization-personal-access"
+      }
+    },
+    {
+      "id": "organization-documents-organization-company-document-library",
+      "title": "Read company documents",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/documents",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/OrganizationDocumentsTour.ts",
+        "sha256": "cf7aa6c6643add9ee1b54dc7cbdc6245ebc8492de891d36e6f93c06d5bbb80b0",
+        "stepId": "organization-company-document-library"
+      }
+    },
+    {
+      "id": "organization-documents-organization-company-document-removal",
+      "title": "Manage published documents",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/documents",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/OrganizationDocumentsTour.ts",
+        "sha256": "cf7aa6c6643add9ee1b54dc7cbdc6245ebc8492de891d36e6f93c06d5bbb80b0",
+        "stepId": "organization-company-document-removal"
+      }
+    },
+    {
+      "id": "organization-documents-organization-company-document-upload",
+      "title": "Add a company document",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/documents",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/OrganizationDocumentsTour.ts",
+        "sha256": "cf7aa6c6643add9ee1b54dc7cbdc6245ebc8492de891d36e6f93c06d5bbb80b0",
+        "stepId": "organization-company-document-upload"
+      }
+    },
+    {
+      "id": "organization-documents-organization-documents-tabs",
+      "title": "Choose a document view",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/documents",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/OrganizationDocumentsTour.ts",
+        "sha256": "cf7aa6c6643add9ee1b54dc7cbdc6245ebc8492de891d36e6f93c06d5bbb80b0",
+        "stepId": "organization-documents-tabs"
+      }
+    },
+    {
+      "id": "organization-employees-:employeeId-employee-profile-directory-details",
+      "title": "Directory details",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/employees/:employeeId",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/EmployeeDetailTour.ts",
+        "sha256": "2896d1e94dab622c7f244a6567fee0688a0287740f791a0176b5f315e7be4194",
+        "stepId": "employee-profile-directory-details"
+      }
+    },
+    {
+      "id": "organization-employees-:employeeId-employee-profile-document-review",
+      "title": "Review employee documents",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/employees/:employeeId",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/EmployeeDetailTour.ts",
+        "sha256": "2896d1e94dab622c7f244a6567fee0688a0287740f791a0176b5f315e7be4194",
+        "stepId": "employee-profile-document-review"
+      }
+    },
+    {
+      "id": "organization-employees-:employeeId-employee-profile-document-upload",
+      "title": "Upload a document",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/employees/:employeeId",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/EmployeeDetailTour.ts",
+        "sha256": "2896d1e94dab622c7f244a6567fee0688a0287740f791a0176b5f315e7be4194",
+        "stepId": "employee-profile-document-upload"
+      }
+    },
+    {
+      "id": "organization-employees-:employeeId-employee-profile-documents",
+      "title": "Documents and review",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/employees/:employeeId",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/EmployeeDetailTour.ts",
+        "sha256": "2896d1e94dab622c7f244a6567fee0688a0287740f791a0176b5f315e7be4194",
+        "stepId": "employee-profile-documents"
+      }
+    },
+    {
+      "id": "organization-employees-:employeeId-employee-profile-employment",
+      "title": "Employment management",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/employees/:employeeId",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/EmployeeDetailTour.ts",
+        "sha256": "2896d1e94dab622c7f244a6567fee0688a0287740f791a0176b5f315e7be4194",
+        "stepId": "employee-profile-employment"
+      }
+    },
+    {
+      "id": "organization-employees-:employeeId-employee-profile-location",
+      "title": "Assign employee company location",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/employees/:employeeId",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/EmployeeDetailTour.ts",
+        "sha256": "2896d1e94dab622c7f244a6567fee0688a0287740f791a0176b5f315e7be4194",
+        "stepId": "employee-profile-location"
+      }
+    },
+    {
+      "id": "organization-employees-:employeeId-employee-profile-navigation",
+      "title": "Move between profile sections",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/employees/:employeeId",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/EmployeeDetailTour.ts",
+        "sha256": "2896d1e94dab622c7f244a6567fee0688a0287740f791a0176b5f315e7be4194",
+        "stepId": "employee-profile-navigation"
+      }
+    },
+    {
+      "id": "organization-employees-:employeeId-employee-profile-personal-info",
+      "title": "Personal information",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/employees/:employeeId",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/EmployeeDetailTour.ts",
+        "sha256": "2896d1e94dab622c7f244a6567fee0688a0287740f791a0176b5f315e7be4194",
+        "stepId": "employee-profile-personal-info"
+      }
+    },
+    {
+      "id": "organization-employees-:employeeId-employee-profile-refresh",
+      "title": "Refresh this profile",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/employees/:employeeId",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/EmployeeDetailTour.ts",
+        "sha256": "2896d1e94dab622c7f244a6567fee0688a0287740f791a0176b5f315e7be4194",
+        "stepId": "employee-profile-refresh"
+      }
+    },
+    {
+      "id": "organization-employees-organization-employees-results",
+      "title": "Open an employee profile",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/employees",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/OrganizationEmployeesTour.ts",
+        "sha256": "dd12ad9eafd268a31b44b332bab740af44829da047d15f3c4f095f0e90f1bfe3",
+        "stepId": "organization-employees-results"
+      }
+    },
+    {
+      "id": "organization-employees-organization-employees-search",
+      "title": "Find an employee",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/employees",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/OrganizationEmployeesTour.ts",
+        "sha256": "dd12ad9eafd268a31b44b332bab740af44829da047d15f3c4f095f0e90f1bfe3",
+        "stepId": "organization-employees-search"
+      }
+    },
+    {
+      "id": "organization-org-chart-organization-chart-controls",
+      "title": "Search and arrange the chart",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/org-chart",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/OrgChartTour.ts",
+        "sha256": "0db944b7ee0d1a86131e921f351a8eacc7731ec676ec6441be127e07c5e87ced",
+        "stepId": "organization-chart-controls"
+      }
+    },
+    {
+      "id": "organization-org-chart-organization-chart-tree",
+      "title": "Follow reporting relationships",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/org-chart",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/OrgChartTour.ts",
+        "sha256": "0db944b7ee0d1a86131e921f351a8eacc7731ec676ec6441be127e07c5e87ced",
+        "stepId": "organization-chart-tree"
+      }
+    },
+    {
+      "id": "organization-profile-reviews-profile-review-decision-actions",
+      "title": "Approve or reject a change",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/profile-reviews",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/ProfileReviewTour.ts",
+        "sha256": "b00710012e38af557c3372731929748041fc75b47c2c7fade70a4270e79b4fe9",
+        "stepId": "profile-review-decision-actions"
+      }
+    },
+    {
+      "id": "organization-profile-reviews-profile-review-evidence-actions",
+      "title": "Review evidence actions",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/profile-reviews",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/ProfileReviewTour.ts",
+        "sha256": "b00710012e38af557c3372731929748041fc75b47c2c7fade70a4270e79b4fe9",
+        "stepId": "profile-review-evidence-actions"
+      }
+    },
+    {
+      "id": "organization-profile-reviews-profile-review-evidence-queue",
+      "title": "Verify education and work evidence",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/profile-reviews",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/ProfileReviewTour.ts",
+        "sha256": "b00710012e38af557c3372731929748041fc75b47c2c7fade70a4270e79b4fe9",
+        "stepId": "profile-review-evidence-queue"
+      }
+    },
+    {
+      "id": "organization-profile-reviews-profile-review-refresh",
+      "title": "Refresh the review queues",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/profile-reviews",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/ProfileReviewTour.ts",
+        "sha256": "b00710012e38af557c3372731929748041fc75b47c2c7fade70a4270e79b4fe9",
+        "stepId": "profile-review-refresh"
+      }
+    },
+    {
+      "id": "organization-profile-reviews-profile-review-request-details",
+      "title": "Compare requested values and evidence",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/profile-reviews",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/ProfileReviewTour.ts",
+        "sha256": "b00710012e38af557c3372731929748041fc75b47c2c7fade70a4270e79b4fe9",
+        "stepId": "profile-review-request-details"
+      }
+    },
+    {
+      "id": "organization-profile-reviews-profile-review-request-list",
+      "title": "Select a change request",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/profile-reviews",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/ProfileReviewTour.ts",
+        "sha256": "b00710012e38af557c3372731929748041fc75b47c2c7fade70a4270e79b4fe9",
+        "stepId": "profile-review-request-list"
+      }
+    },
+    {
+      "id": "organization-profile-reviews-profile-review-status-filter",
+      "title": "Filter profile change requests",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/profile-reviews",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/guidance/ProfileReviewTour.ts",
+        "sha256": "b00710012e38af557c3372731929748041fc75b47c2c7fade70a4270e79b4fe9",
+        "stepId": "profile-review-status-filter"
+      }
+    },
+    {
+      "id": "organization-settings-organization-settings-sections",
+      "title": "Organization setup",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization-settings",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization-workspace/OrganizationPageTours.ts",
+        "sha256": "1daaae87459d9ef63859fa9df2060737b8974ce6386274db7b02a39b22fd8a76",
+        "stepId": "organization-settings-sections"
+      }
+    },
+    {
+      "id": "organization-workspace-organization-workspace-sections",
+      "title": "Cross-company work",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization-workspace",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization-workspace/OrganizationPageTours.ts",
+        "sha256": "1daaae87459d9ef63859fa9df2060737b8974ce6386274db7b02a39b22fd8a76",
+        "stepId": "organization-workspace-sections"
+      }
+    },
+    {
+      "id": "payroll",
+      "title": "Read your payslip, salary and tax",
+      "moduleCode": "PAYROLL",
+      "route": "/payroll/payslips",
+      "requiredPermissions": [
+        {
+          "code": "payroll:read",
+          "scopes": [
+            "SELF",
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [
+        {
+          "version": "6b55722e6542ccfa3f04c575e209d69dc7add586fdb5b1816faf46a305d30517",
+          "src": "/video-guides/assets/6b55722e6542ccfa3f04c575e209d69dc7add586fdb5b1816faf46a305d30517.mp4",
+          "captionSrc": "/video-guides/assets/667abaf56a73ae2b8e4563b135021f9b6f348614134e80f8537f45a03134c144.vtt",
+          "transcript": [
+            "In My pay, select Salary to review your salary breakdown.",
+            "Annual CTC here shows regular salary. Employer PF is listed separately.",
+            "Select Payslip to view a pay period.",
+            "Choose the pay period you want to view.",
+            "Review earnings, deductions and net pay on the payslip.",
+            "Select Income Tax to review your annual projection.",
+            "Choose the financial year.",
+            "Review projected annual tax and monthly withholding. These are estimates."
+          ],
+          "durationSeconds": 15.53,
+          "language": "en",
+          "disclosure": "sample-payroll",
+          "recordedAt": "2026-10-17T07:19:30.366Z",
+          "sourceRun": "20261017071930"
+        }
+      ]
+    },
+    {
+      "id": "payroll-approve",
+      "title": "Approve and lock a salary register",
+      "moduleCode": "PAYROLL",
+      "route": "/payroll/pay",
+      "requiredPermissions": [
+        {
+          "code": "payroll:approve",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/PayrollPage.tsx",
+        "sha256": "1027a739fbbb207fd7b43095e677abe8942020deac6e9edd6ca6ee7b1cd7076d"
+      }
+    },
+    {
+      "id": "payroll-compensation-payroll-compensation-assign",
+      "title": "Assign a salary structure",
+      "moduleCode": "EMPLOYEE",
+      "route": "/payroll/compensation",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/guidance/PayrollCompensationPageTour.ts",
+        "sha256": "af8da4d442f29eb331399a56d8452efa607d1d58745cfc07b272a6af788ff84a",
+        "stepId": "payroll-compensation-assign"
+      }
+    },
+    {
+      "id": "payroll-compensation-payroll-compensation-components",
+      "title": "Review salary components",
+      "moduleCode": "EMPLOYEE",
+      "route": "/payroll/compensation",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/guidance/PayrollCompensationPageTour.ts",
+        "sha256": "af8da4d442f29eb331399a56d8452efa607d1d58745cfc07b272a6af788ff84a",
+        "stepId": "payroll-compensation-components"
+      }
+    },
+    {
+      "id": "payroll-compensation-payroll-compensation-sections",
+      "title": "Set up salary components and structures",
+      "moduleCode": "EMPLOYEE",
+      "route": "/payroll/compensation",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/guidance/PayrollCompensationPageTour.ts",
+        "sha256": "af8da4d442f29eb331399a56d8452efa607d1d58745cfc07b272a6af788ff84a",
+        "stepId": "payroll-compensation-sections"
+      }
+    },
+    {
+      "id": "payroll-generate",
+      "title": "Generate approved salary slips",
+      "moduleCode": "PAYROLL",
+      "route": "/payroll/pay",
+      "requiredPermissions": [
+        {
+          "code": "payroll:generate",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/PayrollPage.tsx",
+        "sha256": "1027a739fbbb207fd7b43095e677abe8942020deac6e9edd6ca6ee7b1cd7076d"
+      }
+    },
+    {
+      "id": "payroll-pay-payroll-effective-settings",
+      "title": "Review effective contribution and unpaid leave rules",
+      "moduleCode": "EMPLOYEE",
+      "route": "/payroll/pay",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/guidance/PayrollPageTour.ts",
+        "sha256": "3fbeb27fdc36dd011de598cef3a49b746cd6292f93a75b6044ea2fd00f773b76",
+        "stepId": "payroll-effective-settings"
+      }
+    },
+    {
+      "id": "payroll-pay-payroll-employee-payslips",
+      "title": "View and download employee payslips",
+      "moduleCode": "EMPLOYEE",
+      "route": "/payroll/pay",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/guidance/PayrollPageTour.ts",
+        "sha256": "3fbeb27fdc36dd011de598cef3a49b746cd6292f93a75b6044ea2fd00f773b76",
+        "stepId": "payroll-employee-payslips"
+      }
+    },
+    {
+      "id": "payroll-pay-payroll-export-options",
+      "title": "Download payroll exports",
+      "moduleCode": "EMPLOYEE",
+      "route": "/payroll/pay",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/guidance/PayrollPageTour.ts",
+        "sha256": "3fbeb27fdc36dd011de598cef3a49b746cd6292f93a75b6044ea2fd00f773b76",
+        "stepId": "payroll-export-options"
+      }
+    },
+    {
+      "id": "payroll-pay-payroll-processing-sections",
+      "title": "Choose a payroll task",
+      "moduleCode": "EMPLOYEE",
+      "route": "/payroll/pay",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/guidance/PayrollPageTour.ts",
+        "sha256": "3fbeb27fdc36dd011de598cef3a49b746cd6292f93a75b6044ea2fd00f773b76",
+        "stepId": "payroll-processing-sections"
+      }
+    },
+    {
+      "id": "payroll-pay-payroll-run-cycle",
+      "title": "Calculate, review and lock a payroll cycle",
+      "moduleCode": "EMPLOYEE",
+      "route": "/payroll/pay",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/guidance/PayrollPageTour.ts",
+        "sha256": "3fbeb27fdc36dd011de598cef3a49b746cd6292f93a75b6044ea2fd00f773b76",
+        "stepId": "payroll-run-cycle"
+      }
+    },
+    {
+      "id": "payroll-payslips-payroll-pay-income-tax",
+      "title": "Review income tax details",
+      "moduleCode": "EMPLOYEE",
+      "route": "/payroll/payslips",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/guidance/PayrollPayPageTour.ts",
+        "sha256": "d62c71757f96ecf49bf3e007c53c13d46d8cc658d09685905baf8b34988f1657",
+        "stepId": "payroll-pay-income-tax"
+      }
+    },
+    {
+      "id": "payroll-payslips-payroll-pay-payslip-period",
+      "title": "Choose a payslip period",
+      "moduleCode": "EMPLOYEE",
+      "route": "/payroll/payslips",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/guidance/PayrollPayPageTour.ts",
+        "sha256": "d62c71757f96ecf49bf3e007c53c13d46d8cc658d09685905baf8b34988f1657",
+        "stepId": "payroll-pay-payslip-period"
+      }
+    },
+    {
+      "id": "payroll-payslips-payroll-pay-salary-preview",
+      "title": "Review your salary breakdown",
+      "moduleCode": "EMPLOYEE",
+      "route": "/payroll/payslips",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/guidance/PayrollPayPageTour.ts",
+        "sha256": "d62c71757f96ecf49bf3e007c53c13d46d8cc658d09685905baf8b34988f1657",
+        "stepId": "payroll-pay-salary-preview"
+      }
+    },
+    {
+      "id": "payroll-payslips-payroll-pay-sections",
+      "title": "Choose a pay section",
+      "moduleCode": "EMPLOYEE",
+      "route": "/payroll/payslips",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/guidance/PayrollPayPageTour.ts",
+        "sha256": "d62c71757f96ecf49bf3e007c53c13d46d8cc658d09685905baf8b34988f1657",
+        "stepId": "payroll-pay-sections"
+      }
+    },
+    {
+      "id": "payroll-payslips-payroll-pay-tax-declaration",
+      "title": "Submit a tax declaration or proof",
+      "moduleCode": "EMPLOYEE",
+      "route": "/payroll/payslips",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/guidance/PayrollPayPageTour.ts",
+        "sha256": "d62c71757f96ecf49bf3e007c53c13d46d8cc658d09685905baf8b34988f1657",
+        "stepId": "payroll-pay-tax-declaration"
+      }
+    },
+    {
+      "id": "payroll-review",
+      "title": "Review and submit the salary register",
+      "moduleCode": "PAYROLL",
+      "route": "/payroll/pay",
+      "requiredPermissions": [
+        {
+          "code": "payroll:submit",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/PayrollPage.tsx",
+        "sha256": "1027a739fbbb207fd7b43095e677abe8942020deac6e9edd6ca6ee7b1cd7076d"
+      }
+    },
+    {
+      "id": "payroll-tax-payroll-tax-configuration",
+      "title": "Manage tax versions",
+      "moduleCode": "EMPLOYEE",
+      "route": "/payroll/tax",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/guidance/PayrollTaxPageTour.ts",
+        "sha256": "38a60a9c7b42a36c86a4151b1fcdfb6a03db0a8813bd831e16446e8d01dbd6e8",
+        "stepId": "payroll-tax-configuration"
+      }
+    },
+    {
+      "id": "payroll-tax-payroll-tax-sections",
+      "title": "Choose a tax administration section",
+      "moduleCode": "EMPLOYEE",
+      "route": "/payroll/tax",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/guidance/PayrollTaxPageTour.ts",
+        "sha256": "38a60a9c7b42a36c86a4151b1fcdfb6a03db0a8813bd831e16446e8d01dbd6e8",
+        "stepId": "payroll-tax-sections"
+      }
+    },
+    {
+      "id": "payroll-tax-payroll-tax-submit-declaration",
+      "title": "Submit an estimated declaration",
+      "moduleCode": "EMPLOYEE",
+      "route": "/payroll/tax",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/payroll/guidance/PayrollTaxPageTour.ts",
+        "sha256": "38a60a9c7b42a36c86a4151b1fcdfb6a03db0a8813bd831e16446e8d01dbd6e8",
+        "stepId": "payroll-tax-submit-declaration"
+      }
+    },
+    {
+      "id": "performance-performance-cycle-processing",
+      "title": "Run a review cycle",
+      "moduleCode": "EMPLOYEE",
+      "route": "/performance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/PerformancePageTour.ts",
+        "sha256": "5bb366d0a7535d756d2b3594c0c101c3aeac61ef516fefb4db209bccce201b2d",
+        "stepId": "performance-cycle-processing"
+      }
+    },
+    {
+      "id": "performance-performance-process-setup",
+      "title": "Configure a review process",
+      "moduleCode": "EMPLOYEE",
+      "route": "/performance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/PerformancePageTour.ts",
+        "sha256": "5bb366d0a7535d756d2b3594c0c101c3aeac61ef516fefb4db209bccce201b2d",
+        "stepId": "performance-process-setup"
+      }
+    },
+    {
+      "id": "performance-performance-review-administration",
+      "title": "Inspect review administration",
+      "moduleCode": "EMPLOYEE",
+      "route": "/performance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/PerformancePageTour.ts",
+        "sha256": "5bb366d0a7535d756d2b3594c0c101c3aeac61ef516fefb4db209bccce201b2d",
+        "stepId": "performance-review-administration"
+      }
+    },
+    {
+      "id": "performance-performance-self-reviews",
+      "title": "Complete your review",
+      "moduleCode": "EMPLOYEE",
+      "route": "/performance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/PerformancePageTour.ts",
+        "sha256": "5bb366d0a7535d756d2b3594c0c101c3aeac61ef516fefb4db209bccce201b2d",
+        "stepId": "performance-self-reviews"
+      }
+    },
+    {
+      "id": "performance-performance-team-reviews",
+      "title": "Review your team",
+      "moduleCode": "EMPLOYEE",
+      "route": "/performance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/PerformancePageTour.ts",
+        "sha256": "5bb366d0a7535d756d2b3594c0c101c3aeac61ef516fefb4db209bccce201b2d",
+        "stepId": "performance-team-reviews"
+      }
+    },
+    {
+      "id": "performance-performance-workflow-tabs",
+      "title": "Choose a performance view",
+      "moduleCode": "EMPLOYEE",
+      "route": "/performance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/PerformancePageTour.ts",
+        "sha256": "5bb366d0a7535d756d2b3594c0c101c3aeac61ef516fefb4db209bccce201b2d",
+        "stepId": "performance-workflow-tabs"
+      }
+    },
+    {
+      "id": "probation-case",
+      "title": "Start and extend probation",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/employees",
+      "requiredPermissions": [
+        {
+          "code": "employee:probation_manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/employee-profile/components/ProbationManagement.tsx",
+        "sha256": "48df10e896b4a8498d67d96914e00737e410669755ad4afcd976f8475ebfa8b7"
+      }
+    },
+    {
+      "id": "probation-hod",
+      "title": "Review an employee confirmation",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/employees",
+      "requiredPermissions": [
+        {
+          "code": "employee:probation_hod",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/employee-profile/components/ProbationWorkflow.tsx",
+        "sha256": "4f36832b7bd93d6c4afbde3385075f4a9417c2377e884502d8f9dadec1bb4885"
+      }
+    },
+    {
+      "id": "probation-hr",
+      "title": "Confirm an employee and review leave release",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/employees",
+      "requiredPermissions": [
+        {
+          "code": "employee:probation_hr",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/employee-profile/components/ProbationWorkflow.tsx",
+        "sha256": "4f36832b7bd93d6c4afbde3385075f4a9417c2377e884502d8f9dadec1bb4885"
+      }
+    },
+    {
+      "id": "probation-legacy",
+      "title": "Review historical probation classification",
+      "moduleCode": "EMPLOYEE",
+      "route": "/organization/employees",
+      "requiredPermissions": [
+        {
+          "code": "employee:probation_manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [],
+      "source": {
+        "file": "src/modules/organization/employee-profile/components/LegacyProbationReview.tsx",
+        "sha256": "61bef8023359d72da6a1724a5d2e7ac46b5758be1baf2a7dff1aaef2c7bc4119"
+      }
+    },
+    {
+      "id": "profile-settings-profile-banking",
+      "title": "Review banking details",
+      "moduleCode": "EMPLOYEE",
+      "route": "/profile/settings",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/profile/guidance/ProfileSettingsTour.ts",
+        "sha256": "858cc28f87c155f6654555f6962e7b34960cc6a26d2bb7508aa7fd9b301b02d1",
+        "stepId": "profile-banking"
+      }
+    },
+    {
+      "id": "profile-settings-profile-documents",
+      "title": "Open your documents",
+      "moduleCode": "EMPLOYEE",
+      "route": "/profile/settings",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/profile/guidance/ProfileSettingsTour.ts",
+        "sha256": "858cc28f87c155f6654555f6962e7b34960cc6a26d2bb7508aa7fd9b301b02d1",
+        "stepId": "profile-documents"
+      }
+    },
+    {
+      "id": "profile-settings-profile-password-form",
+      "title": "Change your password",
+      "moduleCode": "EMPLOYEE",
+      "route": "/profile/settings",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/profile/guidance/ProfileSettingsTour.ts",
+        "sha256": "858cc28f87c155f6654555f6962e7b34960cc6a26d2bb7508aa7fd9b301b02d1",
+        "stepId": "profile-password-form"
+      }
+    },
+    {
+      "id": "profile-settings-profile-personal-info",
+      "title": "Review personal information",
+      "moduleCode": "EMPLOYEE",
+      "route": "/profile/settings",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/profile/guidance/ProfileSettingsTour.ts",
+        "sha256": "858cc28f87c155f6654555f6962e7b34960cc6a26d2bb7508aa7fd9b301b02d1",
+        "stepId": "profile-personal-info"
+      }
+    },
+    {
+      "id": "profile-settings-profile-record",
+      "title": "Find your profile sections",
+      "moduleCode": "EMPLOYEE",
+      "route": "/profile/settings",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/profile/guidance/ProfileSettingsTour.ts",
+        "sha256": "858cc28f87c155f6654555f6962e7b34960cc6a26d2bb7508aa7fd9b301b02d1",
+        "stepId": "profile-record"
+      }
+    },
+    {
+      "id": "profile-settings-profile-security",
+      "title": "Open security settings",
+      "moduleCode": "EMPLOYEE",
+      "route": "/profile/settings",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/profile/guidance/ProfileSettingsTour.ts",
+        "sha256": "858cc28f87c155f6654555f6962e7b34960cc6a26d2bb7508aa7fd9b301b02d1",
+        "stepId": "profile-security"
+      }
+    },
+    {
+      "id": "project-assignments",
+      "title": "Allocate permitted projects to employees",
+      "moduleCode": "ATTENDANCE",
+      "route": "/hr/timesheet-assignments",
+      "requiredPermissions": [
+        {
+          "code": "timesheet:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/HrTimesheetProjectAssignmentsPage.tsx",
+        "sha256": "d143aa5cea18b33cd232aa4526e50119a077c31ef87eafcd01486db4e5ae39e7"
+      }
+    },
+    {
+      "id": "punch",
+      "title": "Punch in and out",
+      "moduleCode": "ATTENDANCE",
+      "route": "/dashboard",
+      "requiredPermissions": [
+        {
+          "code": "attendance:punch_self",
+          "scopes": [
+            "SELF",
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [
+        {
+          "version": "1aadf2076cf2ab8393e1ca190aa4069af199e39d41a74547713f7186f3321172",
+          "src": "/video-guides/assets/1aadf2076cf2ab8393e1ca190aa4069af199e39d41a74547713f7186f3321172.mp4",
+          "captionSrc": "/video-guides/assets/9f083c544f9896004b0f94ca3052c5054952afaecf12250d8f5fb200a747be0e.vtt",
+          "transcript": [
+            "From Home, review Today’s attendance.",
+            "Keep GPS enabled. Allow location access when your browser asks.",
+            "Select Punch In when you start your work.",
+            "Your punch-in is recorded. The next action becomes Punch Out.",
+            "At the end of your work, select Punch Out.",
+            "Both punch times are recorded. Review your daily total."
+          ],
+          "durationSeconds": 11.6,
+          "language": "en",
+          "disclosure": "simulated-gps",
+          "recordedAt": "2026-10-17T07:42:31.136Z",
+          "sourceRun": "20261017074231-01ef"
+        }
+      ]
+    },
+    {
+      "id": "session-policy",
+      "title": "Configure the company login session policy",
+      "moduleCode": "EMPLOYEE",
+      "route": "/admin/settings",
+      "requiredPermissions": [
+        {
+          "code": "session_policy:configure",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/session-policy/SessionPolicyPanel.tsx",
+        "sha256": "715f444f020f3ed79d0da72057403e140f8107b315304e354791e50d5c7bd486"
+      }
+    },
+    {
+      "id": "tenant-roles",
+      "title": "Create and maintain scoped company roles",
+      "moduleCode": "EMPLOYEE",
+      "route": "/hr/access",
+      "requiredPermissions": [
+        {
+          "code": "role:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [],
+      "source": {
+        "file": "src/modules/hr/components/TenantRoleLifecycle.tsx",
+        "sha256": "6d633cbc89ce13f54d55acf5267ec55d4b6683a84d2e03380a583d6d60ba97fc"
+      }
+    },
+    {
+      "id": "timesheet-timesheet-delete-confirmation",
+      "title": "Understand entry removal",
+      "moduleCode": "EMPLOYEE",
+      "route": "/timesheet",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/timesheet/guidance/TimesheetPageTour.ts",
+        "sha256": "e890b203756e4994a6579f0b4c9c337c6f3f33ff12820eb54438d67c01386258",
+        "stepId": "timesheet-delete-confirmation"
+      }
+    },
+    {
+      "id": "timesheet-timesheet-entries",
+      "title": "Review work entries",
+      "moduleCode": "EMPLOYEE",
+      "route": "/timesheet",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/timesheet/guidance/TimesheetPageTour.ts",
+        "sha256": "e890b203756e4994a6579f0b4c9c337c6f3f33ff12820eb54438d67c01386258",
+        "stepId": "timesheet-entries"
+      }
+    },
+    {
+      "id": "timesheet-timesheet-entry-dialog",
+      "title": "Understand an entry form",
+      "moduleCode": "EMPLOYEE",
+      "route": "/timesheet",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/timesheet/guidance/TimesheetPageTour.ts",
+        "sha256": "e890b203756e4994a6579f0b4c9c337c6f3f33ff12820eb54438d67c01386258",
+        "stepId": "timesheet-entry-dialog"
+      }
+    },
+    {
+      "id": "timesheet-timesheet-export",
+      "title": "Export the current view",
+      "moduleCode": "EMPLOYEE",
+      "route": "/timesheet",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/timesheet/guidance/TimesheetPageTour.ts",
+        "sha256": "e890b203756e4994a6579f0b4c9c337c6f3f33ff12820eb54438d67c01386258",
+        "stepId": "timesheet-export"
+      }
+    },
+    {
+      "id": "timesheet-timesheet-period",
+      "title": "Choose a date range",
+      "moduleCode": "EMPLOYEE",
+      "route": "/timesheet",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/timesheet/guidance/TimesheetPageTour.ts",
+        "sha256": "e890b203756e4994a6579f0b4c9c337c6f3f33ff12820eb54438d67c01386258",
+        "stepId": "timesheet-period"
+      }
+    },
+    {
+      "id": "timesheet-timesheet-submit-week",
+      "title": "Understand weekly approval",
+      "moduleCode": "EMPLOYEE",
+      "route": "/timesheet",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/timesheet/guidance/TimesheetPageTour.ts",
+        "sha256": "e890b203756e4994a6579f0b4c9c337c6f3f33ff12820eb54438d67c01386258",
+        "stepId": "timesheet-submit-week"
+      }
+    },
+    {
+      "id": "travel-submit",
+      "title": "Request travel",
+      "moduleCode": "EXPENSE",
+      "route": "/expenses",
+      "requiredPermissions": [
+        {
+          "code": "travel:submit",
+          "scopes": [
+            "SELF",
+            "ALL"
+          ]
+        }
+      ],
+      "versions": [
+        {
+          "version": "2d54a4ccddc5d79f2c3e49d0a6d698b6f859a4fbc28376aadee6799a76bb4939",
+          "src": "/video-guides/assets/2d54a4ccddc5d79f2c3e49d0a6d698b6f859a4fbc28376aadee6799a76bb4939.mp4",
+          "captionSrc": "/video-guides/assets/1d79bb1d0ad1a3ed2ef1c09d38de720d5fc15922a91234d8bef93dcb8cc19c2b.vtt",
+          "transcript": [
+            "Open Travel Requests.",
+            "Select Request travel to create a trip request.",
+            "Enter your departure location.",
+            "Enter the destination.",
+            "Choose the trip start date.",
+            "Choose the trip end date.",
+            "Enter the estimated travel cost.",
+            "Explain the business purpose of the trip.",
+            "Attach your supporting travel document.",
+            "Review your trip details and submit the request.",
+            "The request appears here with its approval status."
+          ],
+          "durationSeconds": 23.97,
+          "language": "en",
+          "disclosure": "demo",
+          "recordedAt": "2026-10-17T07:11:30.981Z",
+          "sourceRun": "20261017071130"
+        }
+      ]
+    },
+    {
+      "id": "workplace-assets-assets-assignment",
+      "title": "Assign or return an asset",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/assets",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/AssetsPageTour.ts",
+        "sha256": "4b38ea7a83b103652d53304015b8e2eb551d582dea04b8e9bdb185a74bf2b1bd",
+        "stepId": "assets-assignment"
+      }
+    },
+    {
+      "id": "workplace-assets-assets-categories",
+      "title": "Maintain asset categories",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/assets",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/AssetsPageTour.ts",
+        "sha256": "4b38ea7a83b103652d53304015b8e2eb551d582dea04b8e9bdb185a74bf2b1bd",
+        "stepId": "assets-categories"
+      }
+    },
+    {
+      "id": "workplace-assets-assets-management",
+      "title": "Manage inventory and categories",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/assets",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/AssetsPageTour.ts",
+        "sha256": "4b38ea7a83b103652d53304015b8e2eb551d582dea04b8e9bdb185a74bf2b1bd",
+        "stepId": "assets-management"
+      }
+    },
+    {
+      "id": "workplace-assets-assets-my-assignments",
+      "title": "Review assigned assets",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/assets",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/AssetsPageTour.ts",
+        "sha256": "4b38ea7a83b103652d53304015b8e2eb551d582dea04b8e9bdb185a74bf2b1bd",
+        "stepId": "assets-my-assignments"
+      }
+    },
+    {
+      "id": "workplace-assets-assets-sections",
+      "title": "Choose an asset section",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/assets",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/AssetsPageTour.ts",
+        "sha256": "4b38ea7a83b103652d53304015b8e2eb551d582dea04b8e9bdb185a74bf2b1bd",
+        "stepId": "assets-sections"
+      }
+    },
+    {
+      "id": "workplace-benefits-benefit-enrollment",
+      "title": "Enroll in an active plan",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/benefits",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/BenefitsPageTour.ts",
+        "sha256": "9de80ffe5c4693211104251ca61a731d11a3b7426debc1d4843aaa3cbe3bca3e",
+        "stepId": "benefit-enrollment"
+      }
+    },
+    {
+      "id": "workplace-benefits-benefit-enrollment-status",
+      "title": "Review your enrollments",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/benefits",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/BenefitsPageTour.ts",
+        "sha256": "9de80ffe5c4693211104251ca61a731d11a3b7426debc1d4843aaa3cbe3bca3e",
+        "stepId": "benefit-enrollment-status"
+      }
+    },
+    {
+      "id": "workplace-benefits-benefit-plan-management",
+      "title": "Manage benefit plans",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/benefits",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/BenefitsPageTour.ts",
+        "sha256": "9de80ffe5c4693211104251ca61a731d11a3b7426debc1d4843aaa3cbe3bca3e",
+        "stepId": "benefit-plan-management"
+      }
+    },
+    {
+      "id": "workplace-benefits-benefit-type-management",
+      "title": "Manage benefit types",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/benefits",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/BenefitsPageTour.ts",
+        "sha256": "9de80ffe5c4693211104251ca61a731d11a3b7426debc1d4843aaa3cbe3bca3e",
+        "stepId": "benefit-type-management"
+      }
+    },
+    {
+      "id": "workplace-benefits-benefits-sections",
+      "title": "Browse benefits",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/benefits",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/BenefitsPageTour.ts",
+        "sha256": "9de80ffe5c4693211104251ca61a731d11a3b7426debc1d4843aaa3cbe3bca3e",
+        "stepId": "benefits-sections"
+      }
+    },
+    {
+      "id": "workplace-compensation-compensation-pages",
+      "title": "Browse compensation records",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/compensation",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/CompensationPageTour.ts",
+        "sha256": "ad6faa1d3bb1c94dcaf4f867975d62466e8995a4108530a1d47fa576a32af277",
+        "stepId": "compensation-pages"
+      }
+    },
+    {
+      "id": "workplace-compensation-compensation-sections",
+      "title": "Choose a compensation section",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/compensation",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/CompensationPageTour.ts",
+        "sha256": "ad6faa1d3bb1c94dcaf4f867975d62466e8995a4108530a1d47fa576a32af277",
+        "stepId": "compensation-sections"
+      }
+    },
+    {
+      "id": "workplace-compensation-compensation-setup",
+      "title": "Configure review cycles and bands",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/compensation",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/CompensationPageTour.ts",
+        "sha256": "ad6faa1d3bb1c94dcaf4f867975d62466e8995a4108530a1d47fa576a32af277",
+        "stepId": "compensation-setup"
+      }
+    },
+    {
+      "id": "workplace-grievance-grievance-case-list",
+      "title": "Review cases available to you",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/grievance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/GrievancePageTour.ts",
+        "sha256": "7ccf2ea04c7626d2d99c250e59341ca7590f75a712e585185d3f05d26f2f2cf8",
+        "stepId": "grievance-case-list"
+      }
+    },
+    {
+      "id": "workplace-grievance-grievance-file-case",
+      "title": "File a case",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/grievance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/GrievancePageTour.ts",
+        "sha256": "7ccf2ea04c7626d2d99c250e59341ca7590f75a712e585185d3f05d26f2f2cf8",
+        "stepId": "grievance-file-case"
+      }
+    },
+    {
+      "id": "workplace-grievance-grievance-workspace",
+      "title": "Use the grievance workspace",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/grievance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/GrievancePageTour.ts",
+        "sha256": "7ccf2ea04c7626d2d99c250e59341ca7590f75a712e585185d3f05d26f2f2cf8",
+        "stepId": "grievance-workspace"
+      }
+    },
+    {
+      "id": "workplace-learning-learning-course-management",
+      "title": "Manage courses",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/learning",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/LearningPageTour.ts",
+        "sha256": "a82957df89f3678b31a4b5224d9223322ca2b9231fdf66b6d9d9f29ff14a974b",
+        "stepId": "learning-course-management"
+      }
+    },
+    {
+      "id": "workplace-learning-learning-sections",
+      "title": "Browse courses and skills",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/learning",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/LearningPageTour.ts",
+        "sha256": "a82957df89f3678b31a4b5224d9223322ca2b9231fdf66b6d9d9f29ff14a974b",
+        "stepId": "learning-sections"
+      }
+    },
+    {
+      "id": "workplace-learning-learning-skill-management",
+      "title": "Manage the skill catalog",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/learning",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/LearningPageTour.ts",
+        "sha256": "a82957df89f3678b31a4b5224d9223322ca2b9231fdf66b6d9d9f29ff14a974b",
+        "stepId": "learning-skill-management"
+      }
+    },
+    {
+      "id": "workplace-onboarding-onboarding-checklist",
+      "title": "Update a joining checklist",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/onboarding",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/OnboardingPageTour.ts",
+        "sha256": "9daf46c8e4ce58d3570a4b399dc65fd410d88b34a9d4a7a2ab81d7b8d811d9ed",
+        "stepId": "onboarding-checklist"
+      }
+    },
+    {
+      "id": "workplace-onboarding-onboarding-exit-request",
+      "title": "Submit an exit request",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/onboarding",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/OnboardingPageTour.ts",
+        "sha256": "9daf46c8e4ce58d3570a4b399dc65fd410d88b34a9d4a7a2ab81d7b8d811d9ed",
+        "stepId": "onboarding-exit-request"
+      }
+    },
+    {
+      "id": "workplace-onboarding-onboarding-sections",
+      "title": "Choose joining or exit",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/onboarding",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/OnboardingPageTour.ts",
+        "sha256": "9daf46c8e4ce58d3570a4b399dc65fd410d88b34a9d4a7a2ab81d7b8d811d9ed",
+        "stepId": "onboarding-sections"
+      }
+    },
+    {
+      "id": "workplace-onboarding-onboarding-separation-management",
+      "title": "Process separation requests",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/onboarding",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/OnboardingPageTour.ts",
+        "sha256": "9daf46c8e4ce58d3570a4b399dc65fd410d88b34a9d4a7a2ab81d7b8d811d9ed",
+        "stepId": "onboarding-separation-management"
+      }
+    },
+    {
+      "id": "workplace-performance-performance-cycle-processing",
+      "title": "Run a review cycle",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/performance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/PerformancePageTour.ts",
+        "sha256": "5bb366d0a7535d756d2b3594c0c101c3aeac61ef516fefb4db209bccce201b2d",
+        "stepId": "performance-cycle-processing"
+      }
+    },
+    {
+      "id": "workplace-performance-performance-process-setup",
+      "title": "Configure a review process",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/performance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/PerformancePageTour.ts",
+        "sha256": "5bb366d0a7535d756d2b3594c0c101c3aeac61ef516fefb4db209bccce201b2d",
+        "stepId": "performance-process-setup"
+      }
+    },
+    {
+      "id": "workplace-performance-performance-review-administration",
+      "title": "Inspect review administration",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/performance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/PerformancePageTour.ts",
+        "sha256": "5bb366d0a7535d756d2b3594c0c101c3aeac61ef516fefb4db209bccce201b2d",
+        "stepId": "performance-review-administration"
+      }
+    },
+    {
+      "id": "workplace-performance-performance-self-reviews",
+      "title": "Complete your review",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/performance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/PerformancePageTour.ts",
+        "sha256": "5bb366d0a7535d756d2b3594c0c101c3aeac61ef516fefb4db209bccce201b2d",
+        "stepId": "performance-self-reviews"
+      }
+    },
+    {
+      "id": "workplace-performance-performance-team-reviews",
+      "title": "Review your team",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/performance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/PerformancePageTour.ts",
+        "sha256": "5bb366d0a7535d756d2b3594c0c101c3aeac61ef516fefb4db209bccce201b2d",
+        "stepId": "performance-team-reviews"
+      }
+    },
+    {
+      "id": "workplace-performance-performance-workflow-tabs",
+      "title": "Choose a performance view",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/performance",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/PerformancePageTour.ts",
+        "sha256": "5bb366d0a7535d756d2b3594c0c101c3aeac61ef516fefb4db209bccce201b2d",
+        "stepId": "performance-workflow-tabs"
+      }
+    },
+    {
+      "id": "workplace-prejoining-prejoining-candidate-review",
+      "title": "Find a candidate submission",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/prejoining",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/prejoining/admin/guidance/PrejoiningAdminPageTour.ts",
+        "sha256": "041cf0f03ec3c76ff4699be809e700b819d06e0d7c0133f3640b3b6f3fda8f55",
+        "stepId": "prejoining-candidate-review"
+      }
+    },
+    {
+      "id": "workplace-prejoining-prejoining-confirm-joined",
+      "title": "Confirm a joined candidate",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/prejoining",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/prejoining/admin/guidance/PrejoiningAdminPageTour.ts",
+        "sha256": "041cf0f03ec3c76ff4699be809e700b819d06e0d7c0133f3640b3b6f3fda8f55",
+        "stepId": "prejoining-confirm-joined"
+      }
+    },
+    {
+      "id": "workplace-prejoining-prejoining-intake-configuration",
+      "title": "Configure the intake form",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/prejoining",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/prejoining/admin/guidance/PrejoiningAdminPageTour.ts",
+        "sha256": "041cf0f03ec3c76ff4699be809e700b819d06e0d7c0133f3640b3b6f3fda8f55",
+        "stepId": "prejoining-intake-configuration"
+      }
+    },
+    {
+      "id": "workplace-prejoining-prejoining-invitations",
+      "title": "Create a candidate invitation",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/prejoining",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/prejoining/admin/guidance/PrejoiningAdminPageTour.ts",
+        "sha256": "041cf0f03ec3c76ff4699be809e700b819d06e0d7c0133f3640b3b6f3fda8f55",
+        "stepId": "prejoining-invitations"
+      }
+    },
+    {
+      "id": "workplace-prejoining-prejoining-sections",
+      "title": "Choose configuration or review",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/prejoining",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/prejoining/admin/guidance/PrejoiningAdminPageTour.ts",
+        "sha256": "041cf0f03ec3c76ff4699be809e700b819d06e0d7c0133f3640b3b6f3fda8f55",
+        "stepId": "prejoining-sections"
+      }
+    },
+    {
+      "id": "workplace-recruitment-recruitment-applicant-review",
+      "title": "Review applicants",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/recruitment",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/RecruitmentPageTour.ts",
+        "sha256": "35d83fb99fbc0cb4eba81127a227c28d92123b2fa70866be98a47e2b10691d43",
+        "stepId": "recruitment-applicant-review"
+      }
+    },
+    {
+      "id": "workplace-recruitment-recruitment-job-actions",
+      "title": "Create or update an opening",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/recruitment",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/RecruitmentPageTour.ts",
+        "sha256": "35d83fb99fbc0cb4eba81127a227c28d92123b2fa70866be98a47e2b10691d43",
+        "stepId": "recruitment-job-actions"
+      }
+    },
+    {
+      "id": "workplace-recruitment-recruitment-sections",
+      "title": "Choose a hiring view",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/recruitment",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/RecruitmentPageTour.ts",
+        "sha256": "35d83fb99fbc0cb4eba81127a227c28d92123b2fa70866be98a47e2b10691d43",
+        "stepId": "recruitment-sections"
+      }
+    },
+    {
+      "id": "workplace-succession-succession-pages",
+      "title": "Browse the available records",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/succession",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/SuccessionPageTour.ts",
+        "sha256": "f2b918a4aa6bf4f8efe143f582eeb4514143fc077a107df1db780a646504051d",
+        "stepId": "succession-pages"
+      }
+    },
+    {
+      "id": "workplace-succession-succession-sections",
+      "title": "Choose a succession section",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/succession",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/SuccessionPageTour.ts",
+        "sha256": "f2b918a4aa6bf4f8efe143f582eeb4514143fc077a107df1db780a646504051d",
+        "stepId": "succession-sections"
+      }
+    },
+    {
+      "id": "workplace-succession-succession-setup",
+      "title": "Set up pools and competencies",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/succession",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/SuccessionPageTour.ts",
+        "sha256": "f2b918a4aa6bf4f8efe143f582eeb4514143fc077a107df1db780a646504051d",
+        "stepId": "succession-setup"
+      }
+    },
+    {
+      "id": "workplace-surveys-survey-lifecycle",
+      "title": "Manage survey status",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/surveys",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/SurveysPageTour.ts",
+        "sha256": "c56cc8f42d88eeb63fd3db1ae4c75a81ffa103261d954d12492c17dca6be57ac",
+        "stepId": "survey-lifecycle"
+      }
+    },
+    {
+      "id": "workplace-surveys-survey-manage",
+      "title": "Create or copy a survey",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/surveys",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/SurveysPageTour.ts",
+        "sha256": "c56cc8f42d88eeb63fd3db1ae4c75a81ffa103261d954d12492c17dca6be57ac",
+        "stepId": "survey-manage"
+      }
+    },
+    {
+      "id": "workplace-surveys-survey-respond",
+      "title": "Respond to an assigned survey",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/surveys",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/SurveysPageTour.ts",
+        "sha256": "c56cc8f42d88eeb63fd3db1ae4c75a81ffa103261d954d12492c17dca6be57ac",
+        "stepId": "survey-respond"
+      }
+    },
+    {
+      "id": "workplace-surveys-survey-results",
+      "title": "View permitted survey reporting",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/surveys",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/SurveysPageTour.ts",
+        "sha256": "c56cc8f42d88eeb63fd3db1ae4c75a81ffa103261d954d12492c17dca6be57ac",
+        "stepId": "survey-results"
+      }
+    },
+    {
+      "id": "workplace-surveys-survey-review-submissions",
+      "title": "Review eligible submissions",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/surveys",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/SurveysPageTour.ts",
+        "sha256": "c56cc8f42d88eeb63fd3db1ae4c75a81ffa103261d954d12492c17dca6be57ac",
+        "stepId": "survey-review-submissions"
+      }
+    },
+    {
+      "id": "workplace-surveys-survey-workspace",
+      "title": "Choose a survey workspace",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/surveys",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/workplace/guidance/SurveysPageTour.ts",
+        "sha256": "c56cc8f42d88eeb63fd3db1ae4c75a81ffa103261d954d12492c17dca6be57ac",
+        "stepId": "survey-workspace"
+      }
+    },
+    {
+      "id": "workplace-workflows-workflow-add-step",
+      "title": "Add an approval step",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/workflows",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminWorkflowsPageTour.ts",
+        "sha256": "b9a9ad19ebc8768b6c6a99b675e961491f9be4e125764333a62327af46e30824",
+        "stepId": "workflow-add-step"
+      }
+    },
+    {
+      "id": "workplace-workflows-workflow-create",
+      "title": "Create an approval workflow",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/workflows",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminWorkflowsPageTour.ts",
+        "sha256": "b9a9ad19ebc8768b6c6a99b675e961491f9be4e125764333a62327af46e30824",
+        "stepId": "workflow-create"
+      }
+    },
+    {
+      "id": "workplace-workflows-workflow-records",
+      "title": "Review workflows and requests",
+      "moduleCode": "EMPLOYEE",
+      "route": "/workplace/workflows",
+      "requiredPermissions": [
+        {
+          "code": "learning:manage",
+          "scopes": [
+            "ALL"
+          ]
+        }
+      ],
+      "accessReviewRequired": true,
+      "versions": [],
+      "source": {
+        "file": "src/modules/admin/guidance/AdminWorkflowsPageTour.ts",
+        "sha256": "b9a9ad19ebc8768b6c6a99b675e961491f9be4e125764333a62327af46e30824",
+        "stepId": "workflow-records"
+      }
+    }
+  ]
+}

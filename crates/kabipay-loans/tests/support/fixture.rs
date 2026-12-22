@@ -1,6 +1,6 @@
 // Runs only against the disposable database created by scripts/test-loans.ps1.
 use chrono::{Months, NaiveDate, Utc};
-use kabipay_common::context::{ClientClaims, CLIENT_JWT_ISSUER};
+use kabipay_common::context::{CLIENT_JWT_ISSUER, ClientClaims};
 use kabipay_loans::*;
 use kabipay_loans_domain::*;
 use rust_decimal::Decimal;
@@ -65,7 +65,11 @@ impl Fixture {
         for code in ["LOANS", "PAYROLL"] {
             sql(&f.db,"INSERT INTO kabipay_ops.module(id,code,name,is_active,is_core) VALUES($1,$2,$2,TRUE,TRUE)",vec![Uuid::new_v4().into(),code.into()]).await;
         }
-        f.entitlements = Some(kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap());
+        f.entitlements = Some(
+            kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+                .await
+                .unwrap(),
+        );
         for (employee, user) in [
             (f.employee, f.user),
             (f.other, f.other_user),
@@ -256,60 +260,60 @@ impl Fixture {
 use chrono::Datelike;
 
 /// Shared synthetic policy used by both existing and owned-loopback rehearsals.
-pub fn fixture_policy_rules(workflow:Uuid,company_limit:i64)->LoanPolicy {
-LoanPolicy {
-            eligibility: EligibilityPolicy {
-                employment_types: vec!["FULL_TIME".into()],
-                minimum_service_days: 30,
-            },
-            exposure: ExposurePolicy {
-                per_loan: Decimal::from(10000),
-                per_employee: Decimal::from(10000),
-                per_company: Decimal::from(company_limit),
-            },
-            interest: InterestPolicy {
-                methods: vec![
-                    InterestKind::InterestFree,
-                    InterestKind::OneTimePercentage,
-                    InterestKind::OneTimeFixed,
-                    InterestKind::ReducingBalance,
-                ],
-                maximum_rate: Decimal::from(20),
-                maximum_fixed_charge: Decimal::from(1000),
-            },
-            recovery: RecoveryPolicy {
-                modes: vec![
-                    RecoveryMode::Payroll,
-                    RecoveryMode::External,
-                    RecoveryMode::Mixed,
-                ],
-                priority: RecoveryPriority::OldestApprovedFirst,
-                minimum_monthly_amount: Decimal::from(100),
-                max_instalments: 24,
-                allow_residual: false,
-                allow_overrides: true,
-                allow_skips: true,
-                allow_accrual_pause: true,
-                minimum_net_pay: Decimal::from(1000),
-                maximum_net_pay_percentage: Decimal::from(50),
-            },
-            short_salary: ShortSalaryPolicy::CapAndCarry,
-            allocation: AllocationOrder::InterestFirst,
-            excess_credit: ExcessCreditPolicy::HoldForReview,
-            early_settlement: EarlySettlementPolicy::KeepAssessedCharge,
-            exit_recovery: ExitRecoveryPolicy {
-                allow_fnf: true,
-                allow_continuing: true,
-                review_reference: "fixture-reviewed-setoff".into(),
-            },
-            tax_treatment: TaxTreatmentPolicy {
-                jurisdiction: "fixture-only".into(),
-                review_reference: "fixture-reviewed-tax".into(),
-                external_assessment_required: true,
-            },
-            approval: ApprovalPolicy {
-                workflow_id: workflow.to_string(),
-                acknowledgement_required: true,
-            },
-        }
+pub fn fixture_policy_rules(workflow: Uuid, company_limit: i64) -> LoanPolicy {
+    LoanPolicy {
+        eligibility: EligibilityPolicy {
+            employment_types: vec!["FULL_TIME".into()],
+            minimum_service_days: 30,
+        },
+        exposure: ExposurePolicy {
+            per_loan: Decimal::from(10000),
+            per_employee: Decimal::from(10000),
+            per_company: Decimal::from(company_limit),
+        },
+        interest: InterestPolicy {
+            methods: vec![
+                InterestKind::InterestFree,
+                InterestKind::OneTimePercentage,
+                InterestKind::OneTimeFixed,
+                InterestKind::ReducingBalance,
+            ],
+            maximum_rate: Decimal::from(20),
+            maximum_fixed_charge: Decimal::from(1000),
+        },
+        recovery: RecoveryPolicy {
+            modes: vec![
+                RecoveryMode::Payroll,
+                RecoveryMode::External,
+                RecoveryMode::Mixed,
+            ],
+            priority: RecoveryPriority::OldestApprovedFirst,
+            minimum_monthly_amount: Decimal::from(100),
+            max_instalments: 24,
+            allow_residual: false,
+            allow_overrides: true,
+            allow_skips: true,
+            allow_accrual_pause: true,
+            minimum_net_pay: Decimal::from(1000),
+            maximum_net_pay_percentage: Decimal::from(50),
+        },
+        short_salary: ShortSalaryPolicy::CapAndCarry,
+        allocation: AllocationOrder::InterestFirst,
+        excess_credit: ExcessCreditPolicy::HoldForReview,
+        early_settlement: EarlySettlementPolicy::KeepAssessedCharge,
+        exit_recovery: ExitRecoveryPolicy {
+            allow_fnf: true,
+            allow_continuing: true,
+            review_reference: "fixture-reviewed-setoff".into(),
+        },
+        tax_treatment: TaxTreatmentPolicy {
+            jurisdiction: "fixture-only".into(),
+            review_reference: "fixture-reviewed-tax".into(),
+            external_assessment_required: true,
+        },
+        approval: ApprovalPolicy {
+            workflow_id: workflow.to_string(),
+            acknowledgement_required: true,
+        },
+    }
 }

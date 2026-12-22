@@ -497,6 +497,11 @@ async function main() {
   // cases, so an unrelated eligible account cannot disguise a last-admin guard.
   await b.query('DELETE FROM tenant_fixture.user_role WHERE user_id=$1',[ids.bUser]);
   await b.query('INSERT INTO tenant_fixture.user_role(user_id,role_id,assigned_at) VALUES($1,$2,NOW())',[ids.bUser,ids.staffRole]);
+  // Apply the actual identifier controls to this disposable source after its
+  // legacy setup, then explicitly review its mixed historical code family.
+  await b.query('ALTER TABLE tenant_fixture.permission ADD UNIQUE(resource,action,module_id)');
+  await migration(b,'0145_employee_codes_roles');
+  await b.query("INSERT INTO tenant_fixture.employee_code_policy(tenant_id,prefix,padding,high_water) VALUES($1,'EMP',4,0)",[ids.b]);
   await runHrAdministrationAcceptance({centralUrl:orgBase,sourceCompanyId:ids.a,targetCompanyId:ids.b,token:tokenA,organizationId:org,membershipId:bMembership,sourceDb:b,opsDb:ops,employeeId:ids.bEmployee,adminRoleId:ids.adminRole,staffRoleId:ids.staffRole,selfAdminUserId:ids.selfAdmin,beforeAdministrationRevocation:()=>reportingAcceptance.run({ops,gql,centralUrl:orgBase,sourceCompanyId:ids.a,targetCompanyId:ids.b,token:tokenA,organizationId:org,membershipId:bMembership,employeeId:ids.bEmployee}),revokeAdministrationGrant:()=>revoke(administrationGrant)});
 
 

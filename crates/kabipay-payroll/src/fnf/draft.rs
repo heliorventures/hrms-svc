@@ -5,7 +5,7 @@ use super::{
     source,
 };
 use kabipay_common::{
-    context::ClientClaims, finance_contract::ExitSubject, KabiPayError, KabiPayResult,
+    KabiPayError, KabiPayResult, context::ClientClaims, finance_contract::ExitSubject,
 };
 use kabipay_db_entities::tenant::{
     d0017_onboarding_offboarding::fnf_settlement,
@@ -59,7 +59,7 @@ pub fn legacy_fingerprint(row: &fnf_settlement::Model) -> KabiPayResult<String> 
     .map_err(financial_error)
 }
 
-fn verify_legacy(
+pub(super) fn verify_legacy(
     row: &fnf_settlement::Model,
     input: &FinancialInput,
     snapshot: &FinancialSnapshot,
@@ -106,6 +106,19 @@ pub async fn save(
     expected_revision: Option<i64>,
     expected_fingerprint: Option<&str>,
 ) -> KabiPayResult<FinancialReview> {
+    if input.authoritative.is_some() {
+        return super::statement_prepare::save(
+            db,
+            tenant,
+            claims,
+            entitlements,
+            subject,
+            input,
+            expected_revision,
+            expected_fingerprint,
+        )
+        .await;
+    }
     super::review::actor(claims, tenant, entitlements)?;
     let tx = db.begin().await?;
     crate::services::loan_recovery::lock(&tx, tenant).await?;
@@ -124,12 +137,12 @@ pub async fn save(
         {
             return Err(KabiPayError::Conflict(
                 "FNF review changed; reload it before saving".into(),
-            ))
+            ));
         }
         None if expected_revision.is_some() || expected_fingerprint.is_some() => {
             return Err(KabiPayError::Conflict(
                 "FNF review reference is stale".into(),
-            ))
+            ));
         }
         _ => {}
     }
@@ -138,8 +151,17 @@ pub async fn save(
         .map_or(0, |value| value.revision)
         .checked_add(1)
         .ok_or_else(|| KabiPayError::Validation("FNF revision limit reached".into()))?;
-    let snapshot =
-        super::review::calculate(&tx, tenant, claims, entitlements, subject, row.id, revision, input).await?;
+    let snapshot = super::review::calculate(
+        &tx,
+        tenant,
+        claims,
+        entitlements,
+        subject,
+        row.id,
+        revision,
+        input,
+    )
+    .await?;
     if prior.is_none() {
         verify_legacy(&row, input, &snapshot)?;
     }

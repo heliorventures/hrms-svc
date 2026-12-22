@@ -1,17 +1,15 @@
 //! GraphQL DTOs for kabipay-expense.
 
 use async_graphql::{ComplexObject, Context, InputObject, Result, SimpleObject, ID};
+use chrono::{DateTime, NaiveDate, Utc};
 use kabipay_common::{
     context::{ClientClaims, PERM_EXPENSE_APPROVE, PERM_TRAVEL_APPROVE},
     subgraph::{require_tenant_id, tenant_db},
     KabiPayError,
 };
-use chrono::{DateTime, NaiveDate, Utc};
 
 use crate::resolvers::query::parse_uuid;
-use crate::services::approval_authority::{
-    self, ApprovalSnapshot, ExpenseApprovalAuthority,
-};
+use crate::services::approval_authority::{self, ApprovalSnapshot, ExpenseApprovalAuthority};
 use crate::services::{expense_service, travel_request_service};
 use kabipay_db_entities::tenant::d0015_expense::{expense, expense_category, expense_policy};
 use std::{future::Future, sync::Arc};
@@ -146,7 +144,7 @@ pub struct UpsertExpenseCategoryAdminInput {
     /// When **`None`**, creates a category; otherwise updates that tenant row.
     pub id: Option<ID>,
     pub name: String,
-    pub code: String,
+    pub code: Option<String>,
     /// Optional decimal string ceiling per claim; omit/`null`/empty clears the cap.
     pub max_amount_per_claim: Option<String>,
 }
@@ -215,7 +213,9 @@ pub struct ExpenseSubmissionHints {
     pub limit_per_day: Option<String>,
 }
 
-impl From<kabipay_db_entities::tenant::d0033_travel_request::travel_request::Model> for TravelRequestDto {
+impl From<kabipay_db_entities::tenant::d0033_travel_request::travel_request::Model>
+    for TravelRequestDto
+{
     fn from(m: kabipay_db_entities::tenant::d0033_travel_request::travel_request::Model) -> Self {
         Self {
             id: ID(m.id.to_string()),
@@ -247,11 +247,9 @@ impl ExpenseDto {
             .get_or_try_init(|| async {
                 let tenant_id = require_tenant_id(ctx)?;
                 let db = tenant_db(ctx, tenant_id).await?;
-                let authority = ctx
-                    .data_opt::<ClientClaims>()
-                    .and_then(|claims| {
-                        ExpenseApprovalAuthority::from_claims(claims, PERM_EXPENSE_APPROVE).ok()
-                    });
+                let authority = ctx.data_opt::<ClientClaims>().and_then(|claims| {
+                    ExpenseApprovalAuthority::from_claims(claims, PERM_EXPENSE_APPROVE).ok()
+                });
                 approval_authority::resolve_approval_snapshot(
                     &db,
                     tenant_id,
@@ -274,12 +272,22 @@ impl ExpenseDto {
 
 #[ComplexObject]
 impl ExpenseDto {
+    async fn settlement_summary(&self,ctx:&Context<'_>)->Result<async_graphql::Json<serde_json::Value>> {
+        let tenant=require_tenant_id(ctx)?;
+        if tenant.to_string()!=self.tenant_id.as_str(){return Err(KabiPayError::Unauthorised.into_graphql());}
+        let db=tenant_db(ctx,tenant).await?;
+        kabipay_payables::expense::summary(&db,tenant,parse_uuid(&self.id,"expenseId")?).await.map(async_graphql::Json).map_err(KabiPayError::into_graphql)
+    }
     async fn pending_approval_stage(&self, ctx: &Context<'_>) -> Result<Option<String>> {
         Ok(self.approval_snapshot(ctx).await?.pending_stage)
     }
 
     async fn viewer_may_approve(&self, ctx: &Context<'_>) -> Result<bool> {
-        Ok(self.approval_snapshot(ctx).await?.actionable_step_id.is_some())
+        Ok(self
+            .approval_snapshot(ctx)
+            .await?
+            .actionable_step_id
+            .is_some())
     }
 
     async fn pending_approval_step_id(&self, ctx: &Context<'_>) -> Result<Option<ID>> {
@@ -327,7 +335,11 @@ impl TravelRequestDto {
     }
 
     async fn viewer_may_approve(&self, ctx: &Context<'_>) -> Result<bool> {
-        Ok(self.approval_snapshot(ctx).await?.actionable_step_id.is_some())
+        Ok(self
+            .approval_snapshot(ctx)
+            .await?
+            .actionable_step_id
+            .is_some())
     }
 
     async fn pending_approval_step_id(&self, ctx: &Context<'_>) -> Result<Option<ID>> {

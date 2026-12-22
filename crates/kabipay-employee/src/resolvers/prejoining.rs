@@ -282,7 +282,7 @@ pub async fn confirm(ctx: &Context<'_>, input: ConfirmPrejoiningInput)
         };
     let row =
         service::confirm(&db, tenant, candidate_id, input.revision, actor,
-                        data, account).await.map_err(KabiPayError::into_graphql)?;
+                        data, account, super::probation_workflow::today(ctx, tenant).await?).await.map_err(KabiPayError::into_graphql)?;
     dto(&db, row).await
 }
 fn csv_cell(value: &str) -> String {

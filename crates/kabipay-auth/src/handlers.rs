@@ -13,11 +13,12 @@
 //!   2. Resolve the tenant pool via `kabipay_common::db::resolve_required_tenant_db`,
 //!      then look up `user` by email.
 //!   3. Issue client JWT (iss=kabipay-client, tenant_id claim) + refresh.
-//!      Persist refresh digest in `user_session`.
+//!      Persist fixed family lifetime and refresh digest in client session tables.
 //!
 //! REFRESH / LOGOUT:
-//!   Look up the session by `token_hash`, rotate it (refresh) or delete it
-//!   (logout). Any session lookup miss returns 401.
+//!   Client rotation locks the family and atomically consumes/issues a token.
+//!   Logout revokes the family; legacy session rows are adopted on refresh.
+//!   Operator sessions keep their independent existing policy.
 //!
 //! MFA endpoints are still scaffolded 501 — we wire them once the MFA
 //! enrolment flow is designed.
@@ -32,24 +33,26 @@ use chrono::{Duration, Utc};
 use kabipay_common::{
     db::resolve_required_tenant_db,
     error::{KabiPayError, KabiPayResult},
-    jwt::{extract_bearer},
+    jwt::extract_bearer,
     tenant_business_clock::TenantBusinessClock,
 };
 use kabipay_db_entities::{
     ops::{operator_session, operator_user, tenant},
     tenant::d0005_auth_rbac::{user, user_session},
-    tenant::d0007_employee_core::employee,
 };
 use sea_orm::{
     ActiveModelTrait, ActiveValue, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter,
+    QuerySelect, TransactionTrait,
 };
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
 use uuid::Uuid;
 
 use crate::{
-    jwt::JwtConfig, not_implemented, password_tasks, rbac, request_metrics, state::AppState, tokens,
+    jwt::JwtConfig, not_implemented, password_tasks, request_metrics, state::AppState, tokens,
 };
+pub use client_sessions::TokenPair;
+use kabipay_auth::client_sessions;
 
 // ---------------------------------------------------------------------------
 // DTOs
@@ -83,30 +86,19 @@ pub struct RefreshInput {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientActivityInput {
+    pub tenant_id: Uuid,
+    pub refresh: String,
+    pub observed_refresh: String,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct ClientChangePasswordInput {
     #[serde(rename = "currentPassword")]
     pub current_password: String,
     #[serde(rename = "newPassword")]
     pub new_password: String,
-}
-
-#[derive(Debug, Serialize)]
-pub struct TokenPair {
-    pub access: String,
-    pub refresh: String,
-    #[serde(rename = "tokenType")]
-    pub token_type: &'static str,
-    #[serde(rename = "expiresIn")]
-    pub expires_in: i64,
-    #[serde(rename = "tenantId", skip_serializing_if = "Option::is_none")]
-    pub tenant_id: Option<Uuid>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub username: Option<String>,
-    pub email: String,
-    #[serde(rename = "userId")]
-    pub user_id: Uuid,
-    #[serde(rename = "mustChangePassword")]
-    pub must_change_password: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -297,15 +289,7 @@ pub async fn client_login(
     }
 
     let last_login = touch_user_last_login(&tenant_conn, tenant_id, row.id);
-    let tokens = issue_client_tokens(
-        &state,
-        &tenant_conn,
-        row.id,
-        tenant_id,
-        &row.username,
-        row.email.as_deref(),
-        row.must_change_password,
-    );
+    let tokens = client_sessions::start_client_session(&tenant_conn, tenant_id, &row, &state.jwt);
     let (_, pair) = tokio::join!(last_login, tokens);
     let pair = pair?;
     Ok(Json(pair))
@@ -315,8 +299,6 @@ pub async fn client_refresh(
     State(state): State<AppState>,
     Json(body): Json<RefreshInput>,
 ) -> Result<Json<TokenPair>, KabiPayError> {
-    let hash = tokens::hash_refresh(&body.refresh);
-
     // Client refresh tokens are issued with a `<tenant_uuid>.<opaque>` prefix
     // so this service can route the lookup without a reverse index. The DB
     // still only ever sees the SHA-256 of the full string.
@@ -334,65 +316,37 @@ pub async fn client_refresh(
     request_metrics::record_phase("tenant_pool", Some(tenant_id), started);
     let tenant_conn = tenant_conn?;
 
-    let started = Instant::now();
-    let session = user_session::Entity::find()
-        .filter(user_session::Column::TokenHash.eq(hash.clone()))
-        .one(&tenant_conn)
-        .await
-        .map_err(|error| KabiPayError::from_tenant_db(tenant_id, error));
-    request_metrics::record_phase("session_lookup", Some(tenant_id), started);
-    let session = session?.ok_or(KabiPayError::Unauthorised)?;
-
-    if session.expires_at < Utc::now() {
-        let started = Instant::now();
-        let _ = user_session::Entity::delete_by_id(session.id)
-            .exec(&tenant_conn)
-            .await
-            .map_err(|error| KabiPayError::from_tenant_db(tenant_id, error))?;
-        request_metrics::record_phase("session_persist", Some(tenant_id), started);
+    let pair =
+        client_sessions::rotate_client_session(&tenant_conn, tenant_id, &body.refresh, &state.jwt)
+            .await?;
+    Ok(Json(pair))
+}
+pub async fn client_activity(
+    State(state): State<AppState>,
+    Json(body): Json<ClientActivityInput>,
+) -> Result<StatusCode, KabiPayError> {
+    if peek_tenant_from_refresh(&body.refresh) != Some(body.tenant_id)
+        || peek_tenant_from_refresh(&body.observed_refresh) != Some(body.tenant_id)
+    {
         return Err(KabiPayError::Unauthorised);
     }
-
-    let started = Instant::now();
-    let user_row = user::Entity::find_by_id(session.user_id)
-        .one(&tenant_conn)
-        .await
-        .map_err(|error| KabiPayError::from_tenant_db(tenant_id, error));
-    request_metrics::record_phase("user_lookup", Some(tenant_id), started);
-    let user_row = user_row?.ok_or(KabiPayError::Unauthorised)?;
-    if !user_row.is_active || user_row.is_deleted {
-        return Err(KabiPayError::Unauthorised);
-    }
-
-    let started = Instant::now();
-    let consumed = user_session::Entity::delete_by_id(session.id)
-        .exec(&tenant_conn)
-        .await
-        .map_err(|error| KabiPayError::from_tenant_db(tenant_id, error))?;
-    request_metrics::record_phase("session_persist", Some(tenant_id), started);
-    if consumed.rows_affected != 1 {
-        return Err(KabiPayError::Unauthorised);
-    }
-
-    let pair = issue_client_tokens(
-        &state,
-        &tenant_conn,
-        user_row.id,
-        tenant_id,
-        &user_row.username,
-        user_row.email.as_deref(),
-        user_row.must_change_password,
+    let db = resolve_required_tenant_db(
+        body.tenant_id,
+        &state.ops_db,
+        &state.tenant_cache,
+        &state.tenant_fallback,
     )
     .await?;
-    Ok(Json(pair))
+    client_sessions::record_client_activity(&db, body.tenant_id, &body.refresh, &body.observed_refresh).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn client_logout(
     State(state): State<AppState>,
     Json(body): Json<RefreshInput>,
-) -> StatusCode {
+) -> Result<StatusCode, KabiPayError> {
     let Some(tenant_id) = peek_tenant_from_refresh(&body.refresh) else {
-        return StatusCode::NO_CONTENT;
+        return Ok(StatusCode::NO_CONTENT);
     };
     let started = Instant::now();
     let tenant_conn = resolve_required_tenant_db(
@@ -403,15 +357,9 @@ pub async fn client_logout(
     )
     .await;
     request_metrics::record_phase("tenant_pool", Some(tenant_id), started);
-    let Ok(tenant_conn) = tenant_conn else {
-        return StatusCode::NO_CONTENT;
-    };
-    let hash = tokens::hash_refresh(&body.refresh);
-    let _ = user_session::Entity::delete_many()
-        .filter(user_session::Column::TokenHash.eq(hash))
-        .exec(&tenant_conn)
-        .await;
-    StatusCode::NO_CONTENT
+    let tenant_conn = tenant_conn?;
+    client_sessions::revoke_client_family(&tenant_conn, tenant_id, &body.refresh).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn client_mfa(Json(_body): Json<MfaInput>) -> impl axum::response::IntoResponse {
@@ -486,13 +434,26 @@ pub async fn client_change_password(
     let new_hash = password_tasks::hash(new_pw.to_owned()).await;
     request_metrics::record_phase("password_hash", Some(tenant_id), started);
     let new_hash = new_hash?;
-    let mut active: user::ActiveModel = user_row.into();
+    let tx = tenant_conn.begin().await?;
+    let locked_user = user::Entity::find_by_id(user_id)
+        .filter(user::Column::TenantId.eq(tenant_id))
+        .lock_exclusive()
+        .one(&tx)
+        .await?
+        .ok_or(KabiPayError::Unauthorised)?;
+    if locked_user.password_hash != user_row.password_hash
+        || !locked_user.is_active
+        || locked_user.is_deleted
+    {
+        return Err(KabiPayError::Unauthorised);
+    }
+    let mut active: user::ActiveModel = locked_user.into();
     active.password_hash = ActiveValue::Set(new_hash);
     active.must_change_password = ActiveValue::Set(false);
     active.updated_at = ActiveValue::Set(Utc::now());
     let started = Instant::now();
     active
-        .update(&tenant_conn)
+        .update(&tx)
         .await
         .map_err(|error| KabiPayError::from_tenant_db(tenant_id, error))?;
     request_metrics::record_phase("session_persist", Some(tenant_id), started);
@@ -500,10 +461,13 @@ pub async fn client_change_password(
     let started = Instant::now();
     user_session::Entity::delete_many()
         .filter(user_session::Column::UserId.eq(user_id))
-        .exec(&tenant_conn)
+        .exec(&tx)
         .await
         .map_err(|error| KabiPayError::from_tenant_db(tenant_id, error))?;
     request_metrics::record_phase("session_persist", Some(tenant_id), started);
+
+    client_sessions::revoke_user_families(&tx, tenant_id, user_id).await?;
+    tx.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -563,83 +527,7 @@ async fn issue_ops_tokens(
         email: email.into(),
         user_id,
         must_change_password: false,
-    })
-}
-
-async fn issue_client_tokens(
-    state: &AppState,
-    tenant_conn: &DatabaseConnection,
-    user_id: Uuid,
-    tenant_id: Uuid,
-    username: &str,
-    email: Option<&str>,
-    must_change_password: bool,
-) -> KabiPayResult<TokenPair> {
-    let employee_lookup = async {
-        let started = Instant::now();
-        let result = employee::Entity::find()
-            .filter(employee::Column::TenantId.eq(tenant_id))
-            .filter(employee::Column::UserId.eq(user_id))
-            .filter(employee::Column::IsDeleted.eq(false))
-            .one(tenant_conn)
-            .await
-            .map_err(|error| KabiPayError::from_tenant_db(tenant_id, error))
-            .map(|row| row.map(|employee| employee.id));
-        request_metrics::record_phase("employee_lookup", Some(tenant_id), started);
-        result
-    };
-    let authorization_lookup = async {
-        let started = Instant::now();
-        let result = rbac::load_client_authorization(tenant_conn, tenant_id, user_id).await;
-        request_metrics::record_phase("authorization", Some(tenant_id), started);
-        result
-    };
-    let (employee_id, authorization) = tokio::try_join!(employee_lookup, authorization_lookup)?;
-    let display_email = email.unwrap_or(username);
-    let access = state.jwt.issue_client_access(
-        user_id,
-        tenant_id,
-        display_email,
-        employee_id,
-        must_change_password,
-        authorization.roles,
-        authorization.permissions,
-        authorization.permission_scopes,
-        authorization.resource_scopes,
-    )?;
-    // Prefix refresh with tenant id so `client_refresh` / `client_logout`
-    // can look up the correct tenant schema without keeping a separate
-    // reverse index. Stored hash is of the full prefixed string.
-    let (opaque, _) = tokens::generate_refresh();
-    let raw = format!("{tenant_id}.{opaque}");
-    let hash = tokens::hash_refresh(&raw);
-    let expires_at = Utc::now() + Duration::seconds(state.jwt.refresh_ttl_secs);
-    let session = user_session::ActiveModel {
-        id: ActiveValue::Set(Uuid::new_v4()),
-        user_id: ActiveValue::Set(user_id),
-        token_hash: ActiveValue::Set(hash),
-        ip_address: ActiveValue::Set(None),
-        user_agent: ActiveValue::Set(None),
-        created_at: ActiveValue::Set(Utc::now()),
-        expires_at: ActiveValue::Set(expires_at),
-    };
-    let started = Instant::now();
-    session
-        .insert(tenant_conn)
-        .await
-        .map_err(|error| KabiPayError::from_tenant_db(tenant_id, error))?;
-    request_metrics::record_phase("session_persist", Some(tenant_id), started);
-
-    Ok(TokenPair {
-        access,
-        refresh: raw,
-        token_type: "Bearer",
-        expires_in: state.jwt.client_access_ttl_secs,
-        tenant_id: Some(tenant_id),
-        username: Some(username.into()),
-        email: display_email.into(),
-        user_id,
-        must_change_password,
+        session_expires_at: None,
     })
 }
 

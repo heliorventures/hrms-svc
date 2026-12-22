@@ -1,7 +1,7 @@
 use super::{
     automatic_payroll::{calculate_with_arrears, EmployeePayrollInput, PreparedEmployeePayroll},
     contribution_policy_store,
-    payroll_rules::{calculate_period, PeriodInput},
+    payroll_rules::{calculate_reviewed_period as calculate_period, PeriodInput},
 };
 use kabipay_common::{KabiPayError, KabiPayResult};
 use kabipay_tax::domain::{projection::project_payroll_month, tax_year::month_bounds};
@@ -30,6 +30,7 @@ pub async fn prepare<C: ConnectionTrait + Send + Sync>(
         }
         super::earned_catalog::validate(db, tenant, &calculation).await?;
         return Ok(PreparedEmployeePayroll {
+            payables: None,
             loan_recovery: None,
             arrears,
             input: input.clone(),

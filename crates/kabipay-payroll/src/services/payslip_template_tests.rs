@@ -59,7 +59,10 @@ fn row_with_address(
         ("base_salary_component_code".into(), "BASIC".into()),
         ("arrear_salary_component_code".into(), "ARREAR".into()),
         ("payslip_header_title".into(), Option::<String>::None.into()),
-        ("payslip_company_address".into(), address.map(str::to_owned).into()),
+        (
+            "payslip_company_address".into(),
+            address.map(str::to_owned).into(),
+        ),
         (
             "payslip_logo_file_storage_id".into(),
             Option::<Uuid>::None.into(),
@@ -85,7 +88,11 @@ pub(super) async fn connection(
 async fn connection_with_statements(
     responses: Vec<Vec<ProxyRow>>,
     fail: bool,
-) -> (sea_orm::DatabaseConnection, Arc<Mutex<Vec<String>>>, Arc<Mutex<Vec<Statement>>>) {
+) -> (
+    sea_orm::DatabaseConnection,
+    Arc<Mutex<Vec<String>>>,
+    Arc<Mutex<Vec<Statement>>>,
+) {
     let queries = Arc::new(Mutex::new(Vec::new()));
     let statements = Arc::new(Mutex::new(Vec::new()));
     let db = Database::connect_proxy(
@@ -109,6 +116,9 @@ async fn payslip_template_reads_only_the_requested_tenant() {
     assert_eq!(payslip_template::load(&db, tenant).await.unwrap(), "TABLE");
     let queries = queries.lock().unwrap();
     assert_eq!(queries.len(), 1);
+    assert!(
+        queries[0].starts_with("SELECT \"payroll_compliance_setting\".\"payslip_template\" FROM")
+    );
     assert!(queries[0].contains(&format!("\"tenant_id\" = '{}'", tenant)));
 }
 
@@ -245,7 +255,8 @@ async fn payslip_company_address_insert_and_update_are_normalized_and_tenant_sco
         } else {
             vec![]
         };
-        let (db, queries, statements) = connection_with_statements(vec![initial, vec![saved]], false).await;
+        let (db, queries, statements) =
+            connection_with_statements(vec![initial, vec![saved]], false).await;
         let result = upsert_payroll_compliance_setting(
             &db,
             tenant,
@@ -269,9 +280,12 @@ async fn payslip_company_address_insert_and_update_are_normalized_and_tenant_sco
         assert!(write.contains("payslip_company_address"));
         // Inspect the bound value: SQL display escapes newlines for diagnostics.
         let statements = statements.lock().unwrap();
-        assert!(statements[1].values.as_ref().unwrap().0.contains(
-            &sea_orm::Value::String(Some(Box::new(address.to_owned())))
-        ));
+        assert!(statements[1]
+            .values
+            .as_ref()
+            .unwrap()
+            .0
+            .contains(&sea_orm::Value::String(Some(Box::new(address.to_owned())))));
         if !existing {
             assert!(write.contains(&tenant.to_string()));
         }

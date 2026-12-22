@@ -86,6 +86,8 @@ pub struct Employee {
     pub first_name: Option<String>,
     pub last_name: Option<String>,
     pub joining_date: Option<NaiveDate>,
+    #[serde(default)]
+    pub employment_type: Option<String>,
     pub birth_date: Option<NaiveDate>,
     pub confirmation_date: Option<NaiveDate>,
     pub exit_date: Option<NaiveDate>,

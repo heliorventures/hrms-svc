@@ -18,6 +18,7 @@ const ACTIVE_LOGIN_ROLE_REQUIRED_CODE: &str = "ACTIVE_LOGIN_ROLE_REQUIRED";
 #[path = "rbac_access_configuration.rs"]
 mod access_configuration;
 pub use access_configuration::set_role_access_for_actor;
+pub use access_configuration::{set_role_access_controlled,AccessControl};
 
 fn active_login_role_required() -> KabiPayError {
     KabiPayError::BusinessRule {
@@ -226,7 +227,7 @@ pub async fn set_role_permissions(
     set_role_permissions_for_actor(db,tenant_id,role_id,permission_ids,None).await
 }
 pub async fn set_role_permissions_for_actor(db:&DatabaseConnection,tenant_id:Uuid,role_id:Uuid,permission_ids:Vec<Uuid>,actor:Option<Uuid>)->KabiPayResult<()> {
-    access_configuration::replace_access(db, tenant_id, role_id, Some(permission_ids), None, actor).await
+    access_configuration::replace_access(db, tenant_id, role_id, Some(permission_ids), None, actor, None).await
 }
 
 pub async fn set_user_roles(
@@ -365,7 +366,7 @@ pub async fn set_role_permission_scopes(
     set_role_permission_scopes_for_actor(db,tenant_id,role_id,scopes,None).await
 }
 pub async fn set_role_permission_scopes_for_actor(db:&DatabaseConnection,tenant_id:Uuid,role_id:Uuid,scopes:Vec<(String,String,String)>,actor:Option<Uuid>)->KabiPayResult<()> {
-    access_configuration::replace_access(db, tenant_id, role_id, None, Some(scopes), actor).await
+    access_configuration::replace_access(db, tenant_id, role_id, None, Some(scopes), actor, None).await
 }
 
 async fn admin_authority_state(tx:&DatabaseTransaction,tenant:Uuid,actor:Option<Uuid>)->KabiPayResult<(i64,bool)> {
@@ -373,7 +374,7 @@ async fn admin_authority_state(tx:&DatabaseTransaction,tenant:Uuid,actor:Option<
     Ok((row.try_get("","n")?,row.try_get("","own")?))
 }
 
-async fn begin_role_authority_change(tx:&DatabaseTransaction,tenant:Uuid,actor:Option<Uuid>)->KabiPayResult<(i64,bool)> {
+pub(crate) async fn begin_role_authority_change(tx:&DatabaseTransaction,tenant:Uuid,actor:Option<Uuid>)->KabiPayResult<(i64,bool)> {
     tx.execute(kabipay_organization_tenant::statement("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",vec![format!("company-account-admin:{tenant}").into()])).await?;
     let state = admin_authority_state(tx,tenant,actor).await?;
     if actor.is_some() && !state.1 {
@@ -388,7 +389,7 @@ async fn begin_role_authority_change(tx:&DatabaseTransaction,tenant:Uuid,actor:O
 pub(crate) async fn require_fresh_direct_rbac_admin(tx:&DatabaseTransaction,tenant:Uuid,actor:Uuid)->KabiPayResult<()> {
     begin_role_authority_change(tx, tenant, Some(actor)).await.map(|_| ())
 }
-async fn finish_role_authority_change(tx:&DatabaseTransaction,tenant:Uuid,actor:Option<Uuid>,before:(i64,bool))->KabiPayResult<()> {
+pub(crate) async fn finish_role_authority_change(tx:&DatabaseTransaction,tenant:Uuid,actor:Option<Uuid>,before:(i64,bool))->KabiPayResult<()> {
     let after=admin_authority_state(tx,tenant,actor).await?;
     if before.0>0 && after.0==0{return Err(KabiPayError::Forbidden("Role configuration cannot remove the last active company administrator".into()));}
     enforce_self_admin_guard(before.1,after.1,actor.is_some())

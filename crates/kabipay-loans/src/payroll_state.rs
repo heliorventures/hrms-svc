@@ -62,5 +62,6 @@ async fn state(tx:&DatabaseTransaction,tenant:Uuid,enabled:bool,currency:Option<
 /// The foreign payroll path uses only the private current source-runtime proof;
 /// company loan rows remain in their separate source database.
 pub async fn payroll_loan_state_with_actor(tx: &DatabaseTransaction, actor: &crate::LoanActorScope) -> LoanResult<PayrollLoanState> {
+    actor.revalidate_organization(tx).await?;
     payroll_loan_state(tx, actor.tenant_id, actor.entitlements()?).await
 }

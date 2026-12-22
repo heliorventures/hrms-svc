@@ -15,6 +15,10 @@ struct AuthorityProxy {
 impl ProxyDatabaseTrait for AuthorityProxy {
     async fn query(&self, statement: Statement) -> Result<Vec<ProxyRow>, DbErr> {
         self.statements.lock().unwrap().push(statement.clone());
+        if statement.sql.starts_with("SELECT pg_advisory_xact_lock(") {
+            assert!(matches!(statement.values.as_ref().map(|v| &v.0[..]),Some([sea_orm::Value::String(Some(value))]) if value.starts_with("company-account-admin:")));
+            return Ok(vec![]);
+        }
         if !statement
             .sql
             .starts_with("SELECT hrms_payroll_input_fingerprint_v1(")
@@ -125,8 +129,10 @@ async fn monthly_input_save_uses_tenant_bound_lock_authority_without_raw_lock_fa
     ).await;
     assert!(result.is_err()); // Proxy deliberately refuses the next database operation.
     let calls = calls.lock().unwrap();
-    assert_eq!(calls[0].sql, "SELECT hrms_lock_payroll_period_input_v1($1)");
-    assert_eq!(calls[0].values.as_ref().unwrap().0, vec![tenant.into()]);
+    assert!(calls[0].sql.starts_with("SELECT pg_advisory_xact_lock("));
+    assert_eq!(calls[0].values.as_ref().unwrap().0,vec![format!("company-account-admin:{tenant}").into()]);
+    assert_eq!(calls[1].sql, "SELECT hrms_lock_payroll_period_input_v1($1)");
+    assert_eq!(calls[1].values.as_ref().unwrap().0, vec![tenant.into()]);
     assert!(!calls.iter().any(|call| call.sql.starts_with("LOCK TABLE")));
 }
 

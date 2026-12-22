@@ -9,16 +9,48 @@ use crate::entities::d0007_employee_core::{
     employee, employee_aadhaar, employee_bank, employee_pan, employment_history,
 };
 use crate::entities::d0008_document_system::{document_type, employee_document};
-use crate::entities::d0050_employee_self_service::{
-    employee_education, employee_profile_change_request, employee_work_experience,
-};
 use crate::entities::d0017_onboarding_offboarding::{
     clearance_checklist, onboarding_checklist, separation,
 };
 use crate::entities::d0029_file_storage::file_storage;
-use crate::entities::d0059_file_upload_stage::file_upload_stage;
+use crate::entities::d0050_employee_self_service::{
+    employee_education, employee_profile_change_request, employee_work_experience,
+};
 use crate::entities::d0056_company_documents::company_document;
+use crate::entities::d0059_file_upload_stage::file_upload_stage;
 use kabipay_db_entities::tenant::d0005_auth_rbac::{permission, permission_scope, role, user};
+
+#[derive(SimpleObject)]
+pub struct EmployeeProbationState {
+    pub planned_end: Option<NaiveDate>,
+    pub confirmation_date: Option<NaiveDate>,
+    pub provenance: String,
+    pub classification: String,
+    pub revision: i32,
+    pub audit_id: Option<ID>,
+}
+
+impl From<crate::services::probation::State> for EmployeeProbationState {
+    fn from(state: crate::services::probation::State) -> Self {
+        Self {
+            planned_end: state.planned_end,
+            confirmation_date: state.confirmation_date,
+            provenance: state.provenance,
+            classification: state.classification,
+            revision: state.revision,
+            audit_id: state.audit_id.map(|id| ID(id.to_string())),
+        }
+    }
+}
+
+#[derive(InputObject)]
+pub struct ChangeEmployeeProbationInput {
+    pub employee_id: ID,
+    pub action: String,
+    pub date: NaiveDate,
+    pub reason: String,
+    pub expected_revision: i32,
+}
 
 /// Federated `Employee` type. `id` is the canonical cross-service identifier (Gap A).
 #[derive(SimpleObject, Clone, Debug)]
@@ -133,19 +165,19 @@ impl EmployeeDirectoryEntryDto {
             employee_id: ID(model.id.to_string()),
             employee_code: model.employee_code,
             full_name,
-            department_name: model.department_id.and_then(|id| dept_map.get(&id).cloned()),
+            department_name: model
+                .department_id
+                .and_then(|id| dept_map.get(&id).cloned()),
             designation_title: model
                 .designation_id
                 .and_then(|id| desig_map.get(&id).cloned()),
-            reporting_manager_id: model
-                .reporting_manager_id
-                .map(|id| ID(id.to_string())),
+            reporting_manager_id: model.reporting_manager_id.map(|id| ID(id.to_string())),
             reporting_manager_name: model
                 .reporting_manager_id
                 .and_then(|id| manager_map.get(&id).cloned()),
-            reporting_manager_principal_id:None,
-            reporting_manager_tenant_id:None,
-            reporting_manager_organization_managed:false,
+            reporting_manager_principal_id: None,
+            reporting_manager_tenant_id: None,
+            reporting_manager_organization_managed: false,
             employment_type: model.employment_type,
             date_of_joining: model.date_of_joining,
             status: model.status,
@@ -480,7 +512,9 @@ impl From<designation::Model> for DesignationDto {
 
 #[derive(InputObject, Clone, Debug)]
 pub struct CreateEmployeeInput {
-    pub employee_code: String,
+    pub employee_code: Option<String>,
+    pub request_id: Option<ID>,
+    pub code_override_reason: Option<String>,
     pub first_name: String,
     pub last_name: String,
     pub date_of_joining: NaiveDate,
@@ -489,7 +523,7 @@ pub struct CreateEmployeeInput {
     /// Must be another active employee in the tenant; cannot be self (enforced after id is chosen).
     pub reporting_manager_id: Option<ID>,
     pub employment_type: Option<String>,
-    /// Defaults to `ACTIVE` when omitted.
+    /// Legacy input; initial status is determined by the effective probation policy.
     pub status: Option<String>,
     pub user_id: Option<ID>,
     #[graphql(name = "loginAccount")]
@@ -652,7 +686,10 @@ impl From<employee_profile_change_request::Model> for EmployeeProfileChangeReque
                 .and_then(serde_json::Value::as_str)
                 .map(|value| {
                     let tail = value.chars().rev().take(4).collect::<String>();
-                    format!("Bank account ending {}", tail.chars().rev().collect::<String>())
+                    format!(
+                        "Bank account ending {}",
+                        tail.chars().rev().collect::<String>()
+                    )
                 })
                 .unwrap_or_else(|| "Bank account change".into()),
             _ => "Profile change".into(),
@@ -663,9 +700,7 @@ impl From<employee_profile_change_request::Model> for EmployeeProfileChangeReque
             request_type: model.request_type,
             status: model.status,
             requested_summary: summary,
-            supporting_document_id: model
-                .supporting_document_id
-                .map(|id| ID(id.to_string())),
+            supporting_document_id: model.supporting_document_id.map(|id| ID(id.to_string())),
             reviewed_by: model.reviewed_by.map(|id| ID(id.to_string())),
             reviewed_at: model.reviewed_at,
             rejection_reason: model.rejection_reason,
@@ -1032,10 +1067,7 @@ pub struct StagedCompanyDocumentUploadDto {
 }
 
 impl StagedCompanyDocumentUploadDto {
-    pub fn from_parts(
-        stage: file_upload_stage::Model,
-        file: file_storage::Model,
-    ) -> Self {
+    pub fn from_parts(stage: file_upload_stage::Model, file: file_storage::Model) -> Self {
         Self {
             id: ID(stage.id.to_string()),
             original_file_name: file.original_filename,
@@ -1130,9 +1162,9 @@ impl From<employee::Model> for EmployeeDto {
             linked_user_email: None,
             linked_user_username: None,
             reporting_manager_name: None,
-            reporting_manager_principal_id:None,
-            reporting_manager_tenant_id:None,
-            reporting_manager_organization_managed:false,
+            reporting_manager_principal_id: None,
+            reporting_manager_tenant_id: None,
+            reporting_manager_organization_managed: false,
             created_at: m.created_at,
             updated_at: m.updated_at,
         }
@@ -1219,8 +1251,11 @@ pub struct TenantCatalogPermissionDto {
 
 impl From<permission::Model> for TenantCatalogPermissionDto {
     fn from(m: permission::Model) -> Self {
-        let supported_scope_types = crate::services::rbac_access_policy::supported_scope_types(&m.resource, &m.action)
-            .iter().map(|scope| scope.to_string()).collect();
+        let supported_scope_types =
+            crate::services::rbac_access_policy::supported_scope_types(&m.resource, &m.action)
+                .iter()
+                .map(|scope| scope.to_string())
+                .collect();
         Self {
             id: ID(m.id.to_string()),
             resource: m.resource,

@@ -169,7 +169,7 @@ async fn legacy_permissions_transport_does_not_activate_an_orphan_scope() {
     let (db, events) =
         connection_with_previous_scopes(false, (1, true), (1, true), "", vec![old_scope]).await;
     assert!(
-        replace_access(&db, TENANT, ROLE, Some(vec![PERMISSION]), None, None)
+        replace_access(&db, TENANT, ROLE, Some(vec![PERMISSION]), None, None, None)
             .await
             .is_err()
     );
@@ -308,6 +308,7 @@ async fn new_unscoped_grant_and_legacy_permissions_transport_are_rejected_before
             Some(vec![PERMISSION]),
             if legacy { None } else { Some(vec![]) },
             Some(Uuid::from_u128(9)),
+            None,
         )
         .await
         .expect_err("scope required");
@@ -404,7 +405,7 @@ async fn legacy_inactive_grant_stays_unscoped_and_does_not_gain_all() {
 #[tokio::test]
 async fn legacy_scope_transport_cannot_create_orphan_authority() {
     let (db, events) = connection(false, (1, true), (1, true), "").await;
-    assert!(replace_access(&db, TENANT, ROLE, None, Some(scope()), None)
+    assert!(replace_access(&db, TENANT, ROLE, None, Some(scope()), None, None)
         .await
         .is_err());
     assert_rollback(&events, true);

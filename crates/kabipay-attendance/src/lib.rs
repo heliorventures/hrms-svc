@@ -6,6 +6,7 @@ mod services;
 pub use resolvers::{MutationRoot, QueryRoot};
 pub use services::attendance_day;
 pub use services::attendance_day_runtime::{sweep_expired_attendance, sweep_expired_attendance_batch, ExpirySweepResult};
+pub use services::comp_off_evidence;
 
 /// Public attendance-management types supported for integration consumers.
 ///

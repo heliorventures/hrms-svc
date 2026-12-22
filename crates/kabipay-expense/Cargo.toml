@@ -11,6 +11,7 @@ name = "kabipay-expense"
 path = "src/main.rs"
 
 [dependencies]
+kabipay-payables = { path = "../kabipay-payables" }
 kabipay-organization-tenant = { path = "../kabipay-organization-tenant" }
 kabipay-common.workspace = true
 kabipay-db-entities.workspace = true

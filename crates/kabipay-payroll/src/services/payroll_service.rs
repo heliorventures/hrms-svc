@@ -4,7 +4,7 @@ pub use kabipay_common::salary_breakup::{SalaryBreakup, SalaryBreakupLine};
 
 use kabipay_common::{client_data_scope::EmployeeScopeFilter, KabiPayError, KabiPayResult};
 use kabipay_db_entities::tenant::d0007_employee_core::{
-    employee, employee_bank, employee_pan, employment_history,
+    employee, employee_pan, employment_history,
 };
 use kabipay_db_entities::tenant::d0012_payroll::{
     employee_salary_component_override, employee_salary_structure, payroll_compliance_setting,
@@ -15,8 +15,8 @@ use kabipay_db_entities::tenant::d0012_payroll::{
 use chrono::{NaiveDate, Utc};
 use rust_decimal::Decimal;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, DatabaseConnection, EntityTrait,
-    QueryFilter, QueryOrder, QuerySelect, Select, Set, TransactionTrait,
+    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, DatabaseConnection, DbBackend,
+    EntityTrait, QueryFilter, QueryOrder, QuerySelect, Select, Set, Statement, TransactionTrait,
 };
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -42,29 +42,6 @@ pub async fn list_components<C: ConnectionTrait + Send + Sync>(
         .all(db)
         .await
         .map_err(KabiPayError::from)
-}
-
-fn normalize_component_code(code: &str) -> KabiPayResult<String> {
-    let normalized = code.trim().to_ascii_uppercase().replace(' ', "_");
-    if normalized.is_empty() {
-        return Err(KabiPayError::Validation(
-            "component code must not be empty".into(),
-        ));
-    }
-    if normalized.len() > 50 {
-        return Err(KabiPayError::Validation(
-            "component code must be 50 characters or less".into(),
-        ));
-    }
-    if !normalized
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-    {
-        return Err(KabiPayError::Validation(
-            "component code may contain only letters, numbers, hyphen, and underscore".into(),
-        ));
-    }
-    Ok(normalized)
 }
 
 fn normalize_component_type(component_type: &str) -> KabiPayResult<String> {
@@ -94,12 +71,39 @@ pub fn parse_money_decimal(raw: &str, field: &'static str) -> KabiPayResult<Deci
     Ok(parsed)
 }
 
+pub async fn rename_salary_component(
+    db: &DatabaseConnection,
+    tenant: Uuid,
+    id: Uuid,
+    name: &str,
+) -> KabiPayResult<salary_component::Model> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 255 || name.chars().any(char::is_control) {
+        return Err(KabiPayError::Validation(
+            "component name must contain 1 to 255 characters without control characters".into(),
+        ));
+    }
+    let existing = salary_component::Entity::find_by_id(id)
+        .filter(salary_component::Column::TenantId.eq(tenant))
+        .one(db)
+        .await?
+        .ok_or_else(|| KabiPayError::NotFound {
+            entity: "salary_component",
+            id: id.to_string(),
+        })?;
+    super::unpaid_leave_policy::ensure_manual_component(&existing.code)?;
+    super::canonical_components::validate_catalog(&existing.code, name, &existing.r#type, existing.is_active)?;
+    let mut update: salary_component::ActiveModel = existing.into();
+    update.name = Set(name.to_owned());
+    update.updated_at = Set(Utc::now());
+    update.update(db).await.map_err(KabiPayError::from)
+}
 pub async fn upsert_salary_component(
     db: &DatabaseConnection,
     tenant_id: Uuid,
     id: Option<Uuid>,
     name: String,
-    code: String,
+    _code: Option<String>,
     component_type: String,
     is_taxable: bool,
     is_fixed: bool,
@@ -107,13 +111,12 @@ pub async fn upsert_salary_component(
     formula_expression: Option<String>,
 ) -> KabiPayResult<salary_component::Model> {
     let name = name.trim();
-    if name.is_empty() {
+    if name.is_empty() || name.chars().count() > 255 || name.chars().any(char::is_control) {
         return Err(KabiPayError::Validation(
             "component name must not be empty".into(),
         ));
     }
-    let code = normalize_component_code(&code)?;
-    super::unpaid_leave_policy::ensure_manual_component(&code)?;
+
     let component_type = normalize_component_type(&component_type)?;
     let now = Utc::now();
     if let Some(id) = id {
@@ -128,10 +131,8 @@ pub async fn upsert_salary_component(
                 id: id.to_string(),
             })?;
         super::unpaid_leave_policy::ensure_manual_component(&existing.code)?;
-        if existing.code != code
-            || existing.r#type != component_type
-            || existing.is_taxable != is_taxable
-        {
+        super::canonical_components::validate_catalog(&existing.code, name, &component_type, is_active)?;
+        if existing.r#type != component_type || existing.is_taxable != is_taxable {
             let referenced = db.query_one(sea_orm::Statement::from_sql_and_values(sea_orm::DbBackend::Postgres,
                 "SELECT EXISTS(SELECT 1 FROM salary_structure_component WHERE tenant_id=$1 AND salary_component_id=$2 UNION ALL SELECT 1 FROM employee_salary_component_override WHERE tenant_id=$1 AND salary_component_id=$2 UNION ALL SELECT 1 FROM payslip_component WHERE tenant_id=$1 AND salary_component_id=$2 UNION ALL SELECT 1 FROM payroll_period_input WHERE tenant_id=$1 AND ready AND (input->'automatic' IS NULL OR input->'automatic'='null'::jsonb) AND ((input->'expected_earned_components') ? $3 OR ($3='INCENTIVE' AND COALESCE((input->>'incentive')::numeric,0)<>0)) UNION ALL SELECT 1 FROM employee_tax_history WHERE tenant_id=$1 AND (payload->'components') ? $3 UNION ALL SELECT 1 FROM payslip_statement WHERE tenant_id=$1 AND ((statement->'components') ? $3 OR ($3='INCENTIVE' AND COALESCE((statement->>'incentive')::numeric,0)<>0))) AS referenced",
                 [tenant_id.into(), id.into(), existing.code.clone().into()])).await?
@@ -142,7 +143,6 @@ pub async fn upsert_salary_component(
         }
         let mut active: salary_component::ActiveModel = existing.into();
         active.name = Set(name.to_string());
-        active.code = Set(code);
         active.r#type = Set(component_type);
         active.is_taxable = Set(is_taxable);
         active.is_fixed = Set(is_fixed);
@@ -158,31 +158,119 @@ pub async fn upsert_salary_component(
         active.updated_at = Set(now);
         return active.update(db).await.map_err(KabiPayError::from);
     }
-    salary_component::ActiveModel {
-        id: Set(Uuid::new_v4()),
-        tenant_id: Set(tenant_id),
-        name: Set(name.to_string()),
-        code: Set(code),
-        r#type: Set(component_type),
-        is_taxable: Set(is_taxable),
-        is_fixed: Set(is_fixed),
-        is_active: Set(is_active),
-        formula_expression: Set(formula_expression.and_then(|s| {
-            let t = s.trim().to_string();
-            if t.is_empty() {
-                None
-            } else {
-                Some(t)
+    // User-created identifiers have a dedicated prefix and cannot claim payroll
+    // built-in codes such as BASIC, ARREAR, INCENTIVE, OVERTIME, or LOAN_*.
+    let candidate_name = format!("SALARY_COMPONENT_{name}");
+    for ordinal in 0..100 {
+        let code =
+            kabipay_common::master_code::master_code_candidate(&candidate_name, ordinal, 50)?;
+        let model = salary_component::ActiveModel {
+            id: Set(Uuid::new_v4()),
+            tenant_id: Set(tenant_id),
+            name: Set(name.to_string()),
+            code: Set(code),
+            r#type: Set(component_type.clone()),
+            is_taxable: Set(is_taxable),
+            is_fixed: Set(is_fixed),
+            is_active: Set(is_active),
+            formula_expression: Set(formula_expression.as_ref().and_then(|s| {
+                let trimmed = s.trim();
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(trimmed.to_string())
+                }
+            })),
+            created_at: Set(now),
+            updated_at: Set(now),
+        };
+        match model.insert(db).await {
+            Ok(row) => return Ok(row),
+            Err(error)
+                if matches!(
+                    kabipay_common::db_constraint::constraint_name(&error),
+                    Some("uq_salary_component_tenant_code" | "uq_salary_component_normalized_code")
+                ) =>
+            {
+                continue
             }
-        })),
-        created_at: Set(now),
-        updated_at: Set(now),
+            Err(error) => return Err(error.into()),
+        }
     }
-    .insert(db)
-    .await
-    .map_err(KabiPayError::from)
+    Err(KabiPayError::Conflict(
+        "could not allocate a salary component code".into(),
+    ))
 }
 
+/// Explicit, idempotent HR setup. Never rewrites existing components or policy mappings.
+pub async fn initialize_standard_components(
+    db: &DatabaseConnection,
+    tenant: Uuid,
+) -> KabiPayResult<()> {
+    let tx = db.begin().await?;
+    tx.query_one(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+        [format!("standard-payroll-components:{tenant}").into()],
+    ))
+    .await?;
+    for (code, name, fixed) in [
+        ("BASIC", "Basic salary", true),
+        ("ARREAR", "Salary arrears", false),
+        ("INCENTIVE", "Incentives", false),
+        ("STATUTORY_BONUS", "Statutory Bonus", false),
+        ("PERFORMANCE_BONUS", "Performance Bonus", false),
+        ("OVERTIME", "Overtime", false),
+    ] {
+        let existing = salary_component::Entity::find()
+            .filter(salary_component::Column::TenantId.eq(tenant))
+            .filter(salary_component::Column::Code.eq(code))
+            .one(&tx)
+            .await?;
+        if let Some(component) = existing {
+            if component.r#type != "EARNING" || !component.is_active {
+                return Err(KabiPayError::Conflict(format!(
+                    "Review standard component {code}: it must be an active earning"
+                )));
+            }
+            continue;
+        }
+        let conflicting_name = salary_component::Entity::find()
+            .filter(salary_component::Column::TenantId.eq(tenant))
+            .filter(sea_orm::sea_query::Expr::cust_with_values(
+                "lower(btrim(name)) = lower(btrim($1::text))",
+                [name],
+            ))
+            .one(&tx)
+            .await?;
+        if conflicting_name.is_some() {
+            return Err(KabiPayError::Conflict(format!(
+                "Review existing component named {name} before initializing standard components"
+            )));
+        }
+        let now = Utc::now();
+        tx.execute(Statement::from_sql_and_values(DbBackend::Postgres,
+            "INSERT INTO salary_component (id,tenant_id,name,code,type,is_taxable,is_fixed,is_active,created_at,updated_at) VALUES ($1,$2,$3,$4,'EARNING',TRUE,$5,TRUE,$6,$6) ON CONFLICT DO NOTHING",
+            [Uuid::new_v4().into(), tenant.into(), name.into(), code.into(), fixed.into(), now.into()])).await?;
+        let saved = salary_component::Entity::find()
+            .filter(salary_component::Column::TenantId.eq(tenant))
+            .filter(salary_component::Column::Code.eq(code))
+            .one(&tx)
+            .await?
+            .ok_or_else(|| {
+                KabiPayError::Conflict(format!(
+                    "Review conflicting code before initializing standard component {code}"
+                ))
+            })?;
+        if saved.r#type != "EARNING" || !saved.is_active {
+            return Err(KabiPayError::Conflict(format!(
+                "Review standard component {code}: it must be an active earning"
+            )));
+        }
+    }
+    tx.commit().await?;
+    Ok(())
+}
 /// Insert a **DRAFT** `payroll_cycle` for a calendar month. Rejects if a cycle for the same
 /// tenant + month + year already exists.
 pub async fn create_payroll_cycle(
@@ -203,6 +291,11 @@ pub async fn create_payroll_cycle(
     if !(2000..=2200).contains(&year) {
         return Err(KabiPayError::Validation(
             "year must be between 2000 and 2200".into(),
+        ));
+    }
+    if payment_date.is_none() {
+        return Err(KabiPayError::Validation(
+            "an explicit payroll payment date is required".into(),
         ));
     }
 
@@ -641,7 +734,8 @@ pub async fn upsert_payroll_compliance_setting(
     let address = payslip_company_address
         .map(super::payslip_company_address::normalize)
         .transpose()?;
-    let template = super::payslip_template::resolve_payslip_template(None, payslip_template.as_deref())?;
+    let template =
+        super::payslip_template::resolve_payslip_template(None, payslip_template.as_deref())?;
     if let Some(fields) = &payslip_employee_fields {
         super::payslip_employee_fields::validate(fields)?;
     }
@@ -902,256 +996,6 @@ pub async fn india_pf_esi_monthly_summary_csv(
             dec_cell(esi_r),
             dec_cell(p.gross_salary),
             csv_cell(&p.status),
-            csv_cell(&p.id.to_string()),
-        ));
-    }
-
-    Ok(out)
-}
-
-/// **Bank disbursement (CSV).** One row per payslip in the payroll cycle for `month` + `year`, with
-/// the employee’s **primary** `employee_bank` when present. Imported settlements transfer only
-/// a bank NEFT/RTGS file format from any one bank—generic prep for upload / ops.
-pub async fn payroll_bank_transfer_csv(
-    db: &DatabaseConnection,
-    tenant_id: Uuid,
-    month: i32,
-    year: i32,
-) -> KabiPayResult<String> {
-    if !(1..=12).contains(&month) || !(1900..=2200).contains(&year) {
-        return Err(KabiPayError::Validation(
-            "month must be 1–12 and year a plausible calendar year".into(),
-        ));
-    }
-
-    let cycle = payroll_cycle::Entity::find()
-        .filter(payroll_cycle::Column::TenantId.eq(tenant_id))
-        .filter(payroll_cycle::Column::Month.eq(month))
-        .filter(payroll_cycle::Column::Year.eq(year))
-        .one(db)
-        .await
-        .map_err(KabiPayError::from)?;
-
-    let mut out = String::from(
-        "employee_code,employee_name,beneficiary_name,bank_name,account_number,ifsc_code,account_type,currency,amount,period_month,period_year,payroll_cycle_name,bank_status,payslip_id\n",
-    );
-
-    let Some(cycle_row) = cycle else {
-        return Ok(out);
-    };
-
-    let slips = payslip::Entity::find()
-        .filter(payslip::Column::TenantId.eq(tenant_id))
-        .filter(payslip::Column::PayrollCycleId.eq(cycle_row.id))
-        .order_by_asc(payslip::Column::EmployeeId)
-        .all(db)
-        .await
-        .map_err(KabiPayError::from)?;
-
-    if slips.is_empty() {
-        return Ok(out);
-    }
-
-    let emp_ids: Vec<Uuid> = slips.iter().map(|p| p.employee_id).collect();
-    let employees = employee::Entity::find()
-        .filter(employee::Column::TenantId.eq(tenant_id))
-        .filter(employee::Column::IsDeleted.eq(false))
-        .filter(employee::Column::Id.is_in(emp_ids.clone()))
-        .all(db)
-        .await
-        .map_err(KabiPayError::from)?;
-    let emp_map: HashMap<Uuid, employee::Model> =
-        employees.into_iter().map(|e| (e.id, e)).collect();
-
-    let bank_rows = employee_bank::Entity::find()
-        .filter(employee_bank::Column::TenantId.eq(tenant_id))
-        .filter(employee_bank::Column::EmployeeId.is_in(emp_ids))
-        .filter(employee_bank::Column::IsPrimary.eq(true))
-        .all(db)
-        .await
-        .map_err(KabiPayError::from)?;
-    let mut bank_by_emp: HashMap<Uuid, employee_bank::Model> = HashMap::new();
-    for b in bank_rows {
-        bank_by_emp.entry(b.employee_id).or_insert(b);
-    }
-
-    let cycle_name = &cycle_row.name;
-    let settlements = super::salary_settlement::remaining_by_payslip(
-        db,
-        tenant_id,
-        &slips.iter().map(|p| p.id).collect::<Vec<_>>(),
-    )
-    .await?;
-    for p in slips {
-        let (code, name) = match emp_map.get(&p.employee_id) {
-            Some(e) => (
-                e.employee_code.as_str(),
-                format!("{} {}", e.first_name, e.last_name),
-            ),
-            None => ("", String::new()),
-        };
-        let (bank_status, bname, acc, ifsc, atype) =
-            if let Some(b) = bank_by_emp.get(&p.employee_id) {
-                (
-                    "OK",
-                    b.bank_name.as_str(),
-                    b.account_number.as_str(),
-                    b.ifsc_code.as_str(),
-                    b.account_type.as_deref().unwrap_or(""),
-                )
-            } else {
-                ("MISSING_BANK", "", "", "", "")
-            };
-        out.push_str(&format!(
-            "{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
-            csv_cell(code),
-            csv_cell(&name),
-            csv_cell(&name),
-            csv_cell(bname),
-            csv_cell(acc),
-            csv_cell(ifsc),
-            csv_cell(atype),
-            csv_cell("INR"),
-            dec_cell(settlements.get(&p.id).copied().unwrap_or(p.net_salary)),
-            month,
-            year,
-            csv_cell(cycle_name),
-            bank_status,
-            csv_cell(&p.id.to_string()),
-        ));
-    }
-
-    Ok(out)
-}
-
-fn month_abbr_en(month: i32) -> &'static str {
-    match month {
-        1 => "Jan",
-        2 => "Feb",
-        3 => "Mar",
-        4 => "Apr",
-        5 => "May",
-        6 => "Jun",
-        7 => "Jul",
-        8 => "Aug",
-        9 => "Sep",
-        10 => "Oct",
-        11 => "Nov",
-        12 => "Dec",
-        _ => "?",
-    }
-}
-
-/// **India — NEFT / bulk salary credit prep (CSV).** Same payslip rows and primary `employee_bank` as
-/// `payroll_bank_transfer_csv`, with columns oriented toward common corporate **multi-beneficiary NEFT**
-/// spreadsheets (beneficiary IFSC/account, narration, optional value date). Not NPCI ACH **NACH** mandate
-/// format or any one bank’s binary upload — operational prep only.
-pub async fn payroll_india_bulk_neft_credit_csv(
-    db: &DatabaseConnection,
-    tenant_id: Uuid,
-    month: i32,
-    year: i32,
-) -> KabiPayResult<String> {
-    if !(1..=12).contains(&month) || !(1900..=2200).contains(&year) {
-        return Err(KabiPayError::Validation(
-            "month must be 1–12 and year a plausible calendar year".into(),
-        ));
-    }
-
-    let cycle = payroll_cycle::Entity::find()
-        .filter(payroll_cycle::Column::TenantId.eq(tenant_id))
-        .filter(payroll_cycle::Column::Month.eq(month))
-        .filter(payroll_cycle::Column::Year.eq(year))
-        .one(db)
-        .await
-        .map_err(KabiPayError::from)?;
-
-    let mut out = String::from(
-        "serial_no,beneficiary_name,beneficiary_account_number,ifsc_code,amount_inr,value_date_iso,txn_type,narration,employee_code,payroll_cycle_month,payroll_cycle_year,cycle_name,bank_status,payslip_id\n",
-    );
-
-    let Some(cycle_row) = cycle else {
-        return Ok(out);
-    };
-
-    let slips = payslip::Entity::find()
-        .filter(payslip::Column::TenantId.eq(tenant_id))
-        .filter(payslip::Column::PayrollCycleId.eq(cycle_row.id))
-        .order_by_asc(payslip::Column::EmployeeId)
-        .all(db)
-        .await
-        .map_err(KabiPayError::from)?;
-
-    if slips.is_empty() {
-        return Ok(out);
-    }
-
-    let emp_ids: Vec<Uuid> = slips.iter().map(|p| p.employee_id).collect();
-    let employees = employee::Entity::find()
-        .filter(employee::Column::TenantId.eq(tenant_id))
-        .filter(employee::Column::IsDeleted.eq(false))
-        .filter(employee::Column::Id.is_in(emp_ids.clone()))
-        .all(db)
-        .await
-        .map_err(KabiPayError::from)?;
-    let emp_map: HashMap<Uuid, employee::Model> =
-        employees.into_iter().map(|e| (e.id, e)).collect();
-
-    let bank_rows = employee_bank::Entity::find()
-        .filter(employee_bank::Column::TenantId.eq(tenant_id))
-        .filter(employee_bank::Column::EmployeeId.is_in(emp_ids))
-        .filter(employee_bank::Column::IsPrimary.eq(true))
-        .all(db)
-        .await
-        .map_err(KabiPayError::from)?;
-    let mut bank_by_emp: HashMap<Uuid, employee_bank::Model> = HashMap::new();
-    for b in bank_rows {
-        bank_by_emp.entry(b.employee_id).or_insert(b);
-    }
-
-    let cycle_name = &cycle_row.name;
-    let value_date = cycle_row
-        .payment_date
-        .map(|d| d.to_string())
-        .unwrap_or_default();
-
-    let mut seq: i32 = 0;
-    let settlements = super::salary_settlement::remaining_by_payslip(
-        db,
-        tenant_id,
-        &slips.iter().map(|p| p.id).collect::<Vec<_>>(),
-    )
-    .await?;
-    for p in slips {
-        seq += 1;
-        let (code, disp_name) = match emp_map.get(&p.employee_id) {
-            Some(e) => (
-                e.employee_code.as_str(),
-                format!("{} {}", e.first_name, e.last_name),
-            ),
-            None => ("", String::new()),
-        };
-        let (bank_status, acc, ifsc) = if let Some(b) = bank_by_emp.get(&p.employee_id) {
-            ("OK", b.account_number.as_str(), b.ifsc_code.as_str())
-        } else {
-            ("MISSING_BANK", "", "")
-        };
-        let narration = format!("SALARY {} {} {}", month_abbr_en(month), year, code);
-        out.push_str(&format!(
-            "{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
-            seq,
-            csv_cell(&disp_name),
-            csv_cell(acc),
-            csv_cell(ifsc),
-            dec_cell(settlements.get(&p.id).copied().unwrap_or(p.net_salary)),
-            csv_cell(&value_date),
-            csv_cell("NEFT"),
-            csv_cell(&narration),
-            csv_cell(code),
-            month,
-            year,
-            csv_cell(cycle_name),
-            bank_status,
             csv_cell(&p.id.to_string()),
         ));
     }

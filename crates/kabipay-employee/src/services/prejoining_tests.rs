@@ -141,6 +141,22 @@ impl ProxyDatabaseTrait for ConversionProxy {
                 ("n".into(), 1_i64.into()), ("own".into(), self.current_admin.into()),
             ]))]);
         }
+        if sql.contains(" AS allowed") {
+            return Ok(vec![ProxyRow::new(BTreeMap::from([("allowed".into(), self.current_admin.into())]))]);
+        }
+        if sql.contains("FROM probation_policy_version") {
+            return Ok(vec![ProxyRow::new(BTreeMap::from([
+                ("id".into(), Uuid::new_v4().into()),
+                ("applicability_mode".into(), "NO_NEW_HIRES".into()),
+                ("employment_types".into(), json!([]).into()),
+            ]))]);
+        }
+        if sql.contains("FROM employee_code_policy") {
+            return Ok(vec![ProxyRow::new(BTreeMap::from([
+                ("prefix".into(), "EMP".into()), ("padding".into(), 4_i32.into()),
+                ("high_water".into(), 0_i64.into()), ("revision".into(), 1_i64.into()),
+            ]))]);
+        }
         if sql.contains("FROM \"prejoining_candidate\"") {
             return Ok(vec![candidate_proxy(&self.row)]);
         }
@@ -216,7 +232,7 @@ async fn database_with_authority(row: candidate::Model, fail_employee: bool, cur
 async fn revoked_login_admin_cannot_confirm_prejoining_before_target_reads() {
     let row = candidate_row(Uuid::new_v4(), Uuid::new_v4(), "APPROVED");
     let (db, role, events) = database_with_authority(row.clone(), false, false).await;
-    let error = confirm(&db, row.tenant_id, row.id, row.revision, Uuid::new_v4(), employee(), login(role))
+    let error = confirm(&db, row.tenant_id, row.id, row.revision, Uuid::new_v4(), employee(), login(role), chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap())
         .await.expect_err("revoked direct administrator cannot create a linked account");
     assert_eq!(error.code(), "FORBIDDEN");
     let events = events.lock().unwrap();
@@ -229,7 +245,7 @@ async fn revoked_login_admin_cannot_confirm_prejoining_before_target_reads() {
 async fn revoked_login_admin_cannot_skip_admission_on_joined_prejoining_replay() {
     let row = candidate_row(Uuid::new_v4(), Uuid::new_v4(), "JOINED");
     let (db, role, events) = database_with_authority(row.clone(), false, false).await;
-    let error = confirm(&db, row.tenant_id, row.id, row.revision, Uuid::new_v4(), employee(), login(role))
+    let error = confirm(&db, row.tenant_id, row.id, row.revision, Uuid::new_v4(), employee(), login(role), chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap())
         .await.expect_err("joined replay still requires fresh direct authority");
     assert_eq!(error.code(), "FORBIDDEN");
     let events = events.lock().unwrap();
@@ -265,7 +281,7 @@ async fn current_login_admin_preserves_joined_replay_before_credential_validatio
 async fn successful_conversion_creates_account_employee_and_audit_then_commits_once() {
     let row = candidate_row(Uuid::new_v4(), Uuid::new_v4(), "APPROVED");
     let (db, role, events) = database_with_failure(row.clone(), false).await;
-    let joined = confirm(&db, row.tenant_id, row.id, row.revision, Uuid::new_v4(), employee(), login(role)).await.unwrap();
+    let joined = confirm(&db, row.tenant_id, row.id, row.revision, Uuid::new_v4(), employee(), login(role), chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap()).await.unwrap();
     assert_eq!(joined.status, "JOINED"); assert!(joined.employee_id.is_some()); assert!(joined.invitation_digest.is_none());
     let events = events.lock().unwrap();
     assert_eq!(events.iter().filter(|s| *s == "COMMIT").count(), 1, "{events:?}");
@@ -276,7 +292,7 @@ async fn successful_conversion_creates_account_employee_and_audit_then_commits_o
 }
 fn employee() -> NewEmployee {
     NewEmployee {
-        employee_code: "EMP-TEST".into(),
+        employee_code: String::new(),
         first_name: String::new(),
         last_name: String::new(),
         date_of_joining: Utc::now().date_naive(),
@@ -317,7 +333,7 @@ async fn joined_replay_locks_tenant_candidate_and_never_creates_another_account(
     let (db, role, events) = database(row.clone()).await;
     let result =
         confirm(&db, row.tenant_id, row.id, 0, Uuid::new_v4(), employee(),
-                    login(role)).await.unwrap();
+                    login(role), chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap()).await.unwrap();
     assert_eq!(result.employee_id,row.employee_id);
     let events = events.lock().unwrap();
     assert!(events.iter().any(|s|s.contains("FOR UPDATE")&&s.contains(&row.tenant_id.to_string())));
@@ -342,7 +358,7 @@ async fn employee_failure_after_account_insert_rolls_back_entire_conversion() {
     let (db, role, events) = database(row.clone()).await;
     let error =
         confirm(&db, row.tenant_id, row.id, row.revision, Uuid::new_v4(),
-                    employee(), login(role)).await.unwrap_err();
+                    employee(), login(role), chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap()).await.unwrap_err();
     assert_eq!(error.code(),"DATABASE_ERROR");
     let events = events.lock().unwrap();
     assert!(events.iter().any(|s|s.starts_with("INSERT INTO \"user\"")),"{events:?}");

@@ -5,7 +5,8 @@ use uuid::Uuid;
 
 pub(crate) const ENROLL_SQL: &str = r#"INSERT INTO maintenance_schedule(tenant_id,job_kind)
  SELECT $1,job FROM unnest(ARRAY['offboarding','attendance','surveys','celebrations',
- 'performance_cycles','performance_deadlines','company_upload_expiry','video_upload_expiry','private_file_cleanup']) job
+ 'performance_cycles','performance_deadlines','company_upload_expiry','video_upload_expiry','private_file_cleanup',
+ 'probation_reminders','leave_accrual','comp_off_automatic']) job
  ON CONFLICT(tenant_id,job_kind) DO NOTHING"#;
 
 // Discover every due hint before choosing execution. A busy leased job remains
@@ -87,7 +88,9 @@ pub(crate) async fn enroll(db: &DatabaseConnection, tenant: Uuid) -> KabiPayResu
             [tenant.into()],
         ))
         .await?;
-    if !row.is_some_and(|row| row.try_get::<i64>("", "jobs").ok() == Some(9)) {
+    if !row.is_some_and(|row| {
+        row.try_get::<i64>("", "jobs").ok() == Some(crate::maintenance_policy::JOBS.len() as i64)
+    }) {
         return Err(kabipay_common::KabiPayError::Internal(
             "maintenance enrollment incomplete".into(),
         ));
@@ -146,7 +149,7 @@ pub(crate) async fn claim_enabled(
 }
 
 pub(crate) const VERIFY_SQL: &str = r#"
-      SELECT (SELECT count(*) FROM maintenance_schedule WHERE tenant_id=$1)=9
+      SELECT (SELECT count(*) FROM maintenance_schedule WHERE tenant_id=$1)=12
        AND (SELECT count(*) FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid JOIN pg_namespace n ON n.oid=p.pronamespace
         JOIN pg_class c ON c.oid=t.tgrelid
         WHERE n.nspname=current_schema() AND p.proname='maintenance_source_wake' AND p.prosecdef

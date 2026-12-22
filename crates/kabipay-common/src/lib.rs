@@ -10,8 +10,9 @@
 //!
 //! Every service depends on this crate via `kabipay-common = { workspace = true }`.
 
-pub mod client_data_scope;
 pub mod canonical_reporting;
+pub mod client_data_scope;
+pub mod client_jwt;
 pub mod context;
 pub mod db;
 pub mod db_constraint;
@@ -29,18 +30,18 @@ pub mod funding_exception;
 pub mod ids;
 pub mod important_email;
 pub mod jwt;
-pub mod client_jwt;
+pub mod maintenance_failure;
+pub mod master_code;
 pub mod middleware;
 pub mod object_store_config;
 pub mod organization_http;
 pub mod pagination;
 pub mod password;
-pub mod private_file_cleanup;
-pub mod maintenance_failure;
-pub mod private_file_reader;
 pub mod private_events;
-pub mod subgraph;
+pub mod private_file_cleanup;
+pub mod private_file_reader;
 pub mod service_lifecycle;
+pub mod subgraph;
 pub mod telemetry;
 pub mod tenant_business_clock;
 pub mod tenant_seed;
@@ -50,10 +51,10 @@ pub mod workflow_inbox;
 pub mod working_calendar;
 
 pub use context::{
-    PERM_EMAIL_SETTINGS_MANAGE, PERM_EMAIL_SETTINGS_READ, PERM_EMAIL_SETTINGS_TEST,
     ClientContext, ClientRequestHints, ClientViewerEmployee, OperatorContext, ScopeType,
     PERM_ATTENDANCE_PUNCH_POLICY, PERM_ATTENDANCE_PUNCH_SELF, PERM_ATTENDANCE_READ,
-    PERM_ATTENDANCE_REGULARIZE, PERM_EMPLOYEE_DIRECTORY_READ, PERM_EMPLOYEE_MANAGE,
+    PERM_ATTENDANCE_REGULARIZE, PERM_EMAIL_SETTINGS_MANAGE, PERM_EMAIL_SETTINGS_READ,
+    PERM_EMAIL_SETTINGS_TEST, PERM_EMPLOYEE_DIRECTORY_READ, PERM_EMPLOYEE_MANAGE,
     PERM_EMPLOYEE_READ, PERM_EMPLOYEE_WRITE, PERM_EXPENSE_APPROVE, PERM_EXPENSE_MANAGE,
     PERM_EXPENSE_PAY, PERM_EXPENSE_READ, PERM_EXPENSE_SUBMIT, PERM_LEAVE_APPROVE,
     PERM_LEAVE_MANAGE, PERM_LEAVE_READ, PERM_LEAVE_SUBMIT, PERM_NOTIFICATION_MANAGE,

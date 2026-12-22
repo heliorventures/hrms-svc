@@ -23,6 +23,12 @@ fn decimals(value: serde_json::Value) -> KabiPayResult<BTreeMap<String, Decimal>
         KabiPayError::Validation("recorded earnings contain unresolved component amounts".into())
     })
 }
+fn statement_earnings(components:&mut BTreeMap<String,Decimal>,value:&serde_json::Value)->KabiPayResult<()> {
+    let incentive:Decimal=serde_json::from_value(value["incentive"].clone()).map_err(|_|KabiPayError::Validation("finalized incentive evidence is invalid".into()))?;
+    if value["canonical_components_persisted"]!=true && !incentive.is_zero(){*components.entry("INCENTIVE".into()).or_default()+=incentive;}
+    if let Some(minor)=value["payables"]["taxable_reimbursement_minor"].as_i64(){if minor<0{return Err(KabiPayError::Validation("finalized taxable claim evidence is invalid".into()));}components.insert("REIMBURSEMENT_TAXABLE".into(),Decimal::new(minor,2));}
+    Ok(())
+}
 pub async fn load_projection_input<C: ConnectionTrait + Send + Sync>(
     db: &C,
     tenant: Uuid,
@@ -43,11 +49,12 @@ pub async fn load_projection_input<C: ConnectionTrait + Send + Sync>(
         .filter(salary_component::Column::TenantId.eq(tenant))
         .all(db)
         .await?;
-    let taxable_component_codes = catalog
+    let mut taxable_component_codes: std::collections::BTreeSet<String> = catalog
         .iter()
         .filter(|v| v.is_taxable && v.r#type.eq_ignore_ascii_case("EARNING"))
         .map(|v| v.code.clone())
         .collect();
+    taxable_component_codes.insert("REIMBURSEMENT_TAXABLE".into());
     let assignments = employee_salary_structure::Entity::find()
         .filter(employee_salary_structure::Column::TenantId.eq(tenant))
         .filter(employee_salary_structure::Column::EmployeeId.eq(employee))
@@ -142,13 +149,7 @@ pub async fn load_projection_input<C: ConnectionTrait + Send + Sync>(
             .await?;
         if let Some(statement) = statement {
             let value: serde_json::Value = statement.try_get("", "statement")?;
-            let incentive: Decimal =
-                serde_json::from_value(value["incentive"].clone()).map_err(|_| {
-                    KabiPayError::Validation("finalized incentive evidence is invalid".into())
-                })?;
-            if !incentive.is_zero() {
-                components.insert("INCENTIVE".into(), incentive);
-            }
+            statement_earnings(&mut components,&value)?;
         }
         actuals.insert(
             (y, m),
@@ -216,4 +217,21 @@ pub async fn load_projection_input<C: ConnectionTrait + Send + Sync>(
             .map(|v| v.entry)
             .collect(),
     })
+}
+
+#[cfg(test)]
+mod statement_tests {
+    use super::*;
+    #[test]
+    fn combined_canonical_incentive_is_not_overwritten_or_counted_twice() {
+        let mut lines=BTreeMap::from([("INCENTIVE".into(),Decimal::from(80))]);
+        statement_earnings(&mut lines,&serde_json::json!({"incentive":"30","canonical_components_persisted":true,"payables":{"taxable_reimbursement_minor":2500}})).unwrap();
+        assert_eq!(lines["INCENTIVE"],Decimal::from(80));assert_eq!(lines["REIMBURSEMENT_TAXABLE"],Decimal::from(25));
+    }
+    #[test]
+    fn legacy_component_and_extra_incentive_both_remain_taxable_history() {
+        let mut lines=BTreeMap::from([("INCENTIVE".into(),Decimal::from(50))]);
+        statement_earnings(&mut lines,&serde_json::json!({"incentive":"30"})).unwrap();assert_eq!(lines["INCENTIVE"],Decimal::from(80));
+        assert!(statement_earnings(&mut lines,&serde_json::json!({"incentive":"0","payables":{"taxable_reimbursement_minor":-1}})).is_err());
+    }
 }

@@ -41,7 +41,7 @@ pub async fn refresh_payroll_job_authority(
         c.operation,
         OrganizationOperation::PayrollDraft | OrganizationOperation::PayrollFinalize
     ) || original.tenant_id != tenant
-        || original.capability != "payroll:manage"
+        || original.capability != c.operation.capability()
         || original.employee_scope != "ALL"
         || original.authority_kind != AuthorityKind::OrganizationGrant
         || original.employee_id.is_some()
@@ -49,6 +49,8 @@ pub async fn refresh_payroll_job_authority(
     {
         return Err(unavailable());
     }
+    // Drain lifecycle changes before any job, identity, grant or business lock.
+    crate::membership_lifecycle::require_active(tx, tenant, original.membership_id, original.organization_id, original.membership_version).await?;
     let nonce = Uuid::new_v4();
     let response: PayrollJobAuthorizationResponse = crate::transport::policy_post(
         tenant,
@@ -107,6 +109,7 @@ pub async fn refresh_payroll_job_authority(
         policy.membership_version,
     )
     .await?;
+    tx.query_one(statement("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", vec![format!("company-account-admin:{tenant}").into()])).await?;
     crate::transport::local_authority(tx, &policy, None).await?;
     crate::installation::require_actor(tx, tenant, &policy.actor).await?;
     let local_user_id = if policy.source_tenant_id == tenant {
@@ -142,6 +145,7 @@ pub async fn refresh_payroll_job_authority(
         local_user_id,
         request_body: body.to_vec(),
         request_hash: hash,
+        transaction_binding: crate::payroll_authority::TransactionBinding::load(tx).await?,
     })
 }
 

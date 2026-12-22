@@ -7,19 +7,36 @@ pub struct PayrollActor {
     pub(crate) local_user: Option<Uuid>,
     pub(crate) principal: Option<Uuid>,
     pub(crate) loans: LoanActorScope,
+    pub(crate) payables: Option<kabipay_payables::PayableAuthority>,
     pub(crate) business_date: chrono::NaiveDate,
 }
 impl PayrollActor {
-    pub fn local(
+    pub fn local_prepare(
         claims: &ClientClaims,
         tenant: Uuid,
         entitlements: &kabipay_common::entitlements::Entitlements,
+    ) -> KabiPayResult<Self> {
+        Self::local_for(claims, tenant, entitlements, kabipay_loans::LoanPermission::PayrollPreparation)
+    }
+    pub fn local_generate(
+        claims: &ClientClaims,
+        tenant: Uuid,
+        entitlements: &kabipay_common::entitlements::Entitlements,
+    ) -> KabiPayResult<Self> {
+        Self::local_for(claims, tenant, entitlements, kabipay_loans::LoanPermission::PayrollRecovery)
+    }
+    fn local_for(
+        claims: &ClientClaims,
+        tenant: Uuid,
+        entitlements: &kabipay_common::entitlements::Entitlements,
+        permission: kabipay_loans::LoanPermission,
     ) -> KabiPayResult<Self> {
         Ok(Self {
             tenant,
             local_user: Some(claims.sub),
             principal: None,
-            loans: super::loan_recovery::actor(claims, tenant)?
+            payables: Some(kabipay_payables::PayableAuthority::local(claims, tenant, if permission == kabipay_loans::LoanPermission::PayrollPreparation { kabipay_payables::Action::PayrollPrepare } else { kabipay_payables::Action::PayrollGenerate })?),
+            loans: super::loan_recovery::actor(claims, tenant, permission)?
                 .with_tenant_entitlements(entitlements.clone())
                 .map_err(|error| match error {
                     kabipay_loans::LoanModuleError::Authority(error) => error,
@@ -37,7 +54,11 @@ impl PayrollActor {
                 .is_none()
                 .then(|| proof.principal_id()),
             loans: LoanActorScope::from_verified_organization_payroll(proof),
+            payables: Some(kabipay_payables::PayableAuthority::organization(proof)),
             business_date: proof.entitlements().business_date(),
         }
+    }
+    pub(crate) fn payables(&self) -> KabiPayResult<&kabipay_payables::PayableAuthority> {
+        self.payables.as_ref().ok_or_else(|| kabipay_common::KabiPayError::Forbidden("verified dedicated organization payable capability is required".into()))
     }
 }

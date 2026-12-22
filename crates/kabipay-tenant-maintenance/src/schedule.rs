@@ -188,6 +188,8 @@ async fn dispatch(
     let job = claim.job.as_str();
     let entitled = match job {
         "attendance" => Some("ATTENDANCE"),
+        "leave_accrual" | "comp_off_automatic" => Some("LEAVE"),
+        "probation_reminders" => Some("EMPLOYEE"),
         "surveys" | "celebrations" | "performance_cycles" | "performance_deadlines" => {
             Some("EMPLOYEE")
         }
@@ -201,7 +203,61 @@ async fn dispatch(
             });
         }
     }
+    if job == "comp_off_automatic" && !Entitlements::load(ops, tid).await?.allows("ATTENDANCE") {
+        return Ok(Outcome {
+            disabled: true,
+            ..Outcome::idle(60)
+        });
+    }
     match job {
+        "probation_reminders" => {
+            let clock = TenantBusinessClock::load(ops, tid).await?;
+            let result =
+                kabipay_notification::services::probation_events::process_due_probation_batch(
+                    db,
+                    tid,
+                    clock.now_date(),
+                    claim.continuation,
+                )
+                .await?;
+            tracing::info!(tenant_id=%tid,created=result.notifications_created,missing_dates=result.missing_dates,failed=result.failed,"Probation reminder sweep completed");
+            Ok(Outcome::page(
+                NONURGENT_RECONCILE_SECONDS,
+                result.failed > 0,
+                false,
+                result.next_cursor,
+            ))
+        }
+        "leave_accrual" => {
+            let clock = TenantBusinessClock::load(ops, tid).await?;
+            let today = clock.now_date();
+            let release = crate::probation_release_jobs::run(db, tid, today).await?;
+            let result = kabipay_leave::services::policy_accrual::run_scheduled_batch(
+                db,
+                tid,
+                today,
+                claim.continuation,
+                10,
+            )
+            .await?;
+            tracing::info!(tenant_id=%tid,year=?result.year,processed=result.scanned,updated=result.balances_updated,reviews=result.review_count,"Leave accrual sweep completed");
+            Ok(Outcome::page(
+                NONURGENT_RECONCILE_SECONDS,
+                release.failed > 0,
+                false,
+                result.continuation,
+            ))
+        }
+        "comp_off_automatic" => {
+            let clock = TenantBusinessClock::load(ops, tid).await?;
+            let result = crate::feedback_jobs::comp_off(db, tid, clock, claim.continuation).await?;
+            Ok(Outcome::page(
+                NONURGENT_RECONCILE_SECONDS,
+                result.failed > 0,
+                false,
+                result.next_cursor,
+            ))
+        }
         "offboarding" => {
             let clock = TenantBusinessClock::load(ops, tid).await?;
             let result = kabipay_common::due_offboarding::process_due_separations_batch(

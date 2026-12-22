@@ -18,11 +18,31 @@ pub struct PayrollFinalization {
     pub payslips: usize,
 }
 
-pub async fn finalize_payroll_cycle(db:&DatabaseConnection,tenant:Uuid,claims:&kabipay_common::context::ClientClaims,entitlements:&kabipay_common::entitlements::Entitlements,id:Uuid,revision:i32,fingerprint:&str,acknowledgement:FinalizeAcknowledgement)->KabiPayResult<PayrollFinalization> {
- let actor=super::payroll_actor::PayrollActor::local(claims,tenant,entitlements)?;
- let txn=db.begin().await?;
- let result=finalize_in_transaction(&txn,tenant,&actor,id,revision,fingerprint,acknowledgement).await?;
- txn.commit().await?;Ok(result)
+pub async fn finalize_payroll_cycle(
+    db: &DatabaseConnection,
+    tenant: Uuid,
+    claims: &kabipay_common::context::ClientClaims,
+    entitlements: &kabipay_common::entitlements::Entitlements,
+    id: Uuid,
+    revision: i32,
+    fingerprint: &str,
+    acknowledgement: FinalizeAcknowledgement,
+) -> KabiPayResult<PayrollFinalization> {
+    let actor = super::payroll_actor::PayrollActor::local_generate(claims, tenant, entitlements)?;
+    super::payroll_approval::require_claims(claims, tenant, super::payroll_approval::GENERATE)?;
+    let txn = db.begin().await?;
+    let result = finalize_in_transaction(
+        &txn,
+        tenant,
+        &actor,
+        id,
+        revision,
+        fingerprint,
+        acknowledgement,
+    )
+    .await?;
+    txn.commit().await?;
+    Ok(result)
 }
 
 pub async fn finalize_in_transaction(
@@ -34,19 +54,34 @@ pub async fn finalize_in_transaction(
     fingerprint: &str,
     acknowledgement: FinalizeAcknowledgement,
 ) -> KabiPayResult<PayrollFinalization> {
-    if actor.tenant!=tenant {return Err(KabiPayError::Unauthorised);}
+    if actor.tenant != tenant {
+        return Err(KabiPayError::Unauthorised);
+    }
+    actor.payables()?.revalidate(txn).await?;
     super::loan_recovery::lock(txn, tenant).await?;
     super::payroll_fingerprint::lock_inputs(txn, tenant).await?;
+    kabipay_payables::lock(txn, tenant).await?;
+    let payable_authority = actor.payables()?;
+    payable_authority.revalidate(txn).await?;
+    super::payroll_approval::lock_cycle(txn, tenant, id).await?;
     let cycle = payroll_draft::cycle(txn, tenant, id).await?;
     payroll_draft::ensure_draft(&cycle.status)?;
-    let draft = payroll_draft::find_with_date(txn, tenant, id,actor.business_date)
+    let draft = payroll_draft::find_with_date(txn, tenant, id, actor.business_date)
         .await?
         .ok_or_else(|| {
             KabiPayError::Validation("Calculate and review payroll before finalizing".into())
         })?;
     if draft.revision != revision
         || draft.fingerprint != fingerprint
-        || super::loan_recovery::fingerprint_with_actor(txn, tenant, &actor.loans).await? != fingerprint
+        || super::loan_recovery::fingerprint_with_actor(
+            txn,
+            tenant,
+            &actor.loans,
+            &cycle,
+            &draft.employees,
+        )
+        .await?
+            != fingerprint
     {
         return Err(KabiPayError::Validation(
             "Payroll inputs changed; recalculate and review the new draft".into(),
@@ -55,6 +90,8 @@ pub async fn finalize_in_transaction(
     if let Some(reason) = &draft.finalization_block_reason {
         return Err(KabiPayError::Validation(reason.clone()));
     }
+    super::payroll_approval::verify_for_generation(txn, tenant, actor, &draft, &acknowledgement)
+        .await?;
     if !draft.can_finalize {
         return Err(KabiPayError::Validation(
             "Resolve employee review items before finalizing payroll".into(),
@@ -103,8 +140,12 @@ pub async fn finalize_in_transaction(
             revision,
             loan_state.enabled,
         )?;
+        super::employee_liability::verify(txn, tenant, id, revision, entry.employee_id, prepared)
+            .await?;
         let loan_snapshot = match &prepared.loan_recovery {
-            Some(reviewed) => Some(super::loan_recovery::post_with_actor(txn, &actor.loans, reviewed).await?),
+            Some(reviewed) => {
+                Some(super::loan_recovery::post_with_actor(txn, &actor.loans, reviewed).await?)
+            }
             None => None,
         };
         let employee = employee::Entity::find()
@@ -123,6 +164,16 @@ pub async fn finalize_in_transaction(
             loan_snapshot.as_ref(),
         )
         .await?;
+        super::employee_liability::post(
+            txn,
+            payable_authority,
+            id,
+            revision,
+            entry.employee_id,
+            payslip,
+            prepared,
+        )
+        .await?;
         if let Some(snapshot) = &loan_snapshot {
             super::loan_recovery::persist(txn, tenant, payslip, snapshot).await?;
         }
@@ -136,9 +187,18 @@ pub async fn finalize_in_transaction(
     txn.execute(Statement::from_sql_and_values(DbBackend::Postgres,
         "UPDATE payroll_draft_calculation SET finalized_at=NOW(),finalized_by=$3,finalized_by_principal_id=$5,acknowledgement=$4 WHERE tenant_id=$1 AND cycle_id=$2",
         [tenant.into(),id.into(),actor.local_user.into(),ack.into(),actor.principal.into()])).await?;
-    let email_actor=actor.local_user.map(|user_id|kabipay_common::important_email::EmailActorRef::LocalUser{user_id})
-        .or_else(||actor.principal.map(|principal_id|kabipay_common::important_email::EmailActorRef::OrganizationPrincipal{principal_id}));
-    crate::email_emit::emit_finalized_payslip_emails(txn,tenant,id,email_actor).await?;
+    let email_actor = actor
+        .local_user
+        .map(|user_id| kabipay_common::important_email::EmailActorRef::LocalUser { user_id })
+        .or_else(|| {
+            actor.principal.map(|principal_id| {
+                kabipay_common::important_email::EmailActorRef::OrganizationPrincipal {
+                    principal_id,
+                }
+            })
+        });
+    super::payroll_approval::mark_generated(txn, tenant, actor, &draft).await?;
+    crate::email_emit::emit_finalized_payslip_emails(txn, tenant, id, email_actor).await?;
     Ok(PayrollFinalization {
         cycle_id: id,
         revision,

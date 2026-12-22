@@ -1,11 +1,33 @@
 use super::{coordination::financial_error, draft, model::FinancialReview, source};
 use kabipay_common::{
-    context::ClientClaims, finance_contract::ExitSubject, KabiPayError, KabiPayResult,
+    KabiPayError, KabiPayResult, context::ClientClaims, finance_contract::ExitSubject,
 };
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement, TransactionTrait};
 use uuid::Uuid;
 
 pub async fn finalize(
+    db: &DatabaseConnection,
+    tenant: Uuid,
+    claims: &ClientClaims,
+    entitlements: &kabipay_common::entitlements::Entitlements,
+    subject: &ExitSubject,
+    expected_revision: i64,
+    expected_fingerprint: &str,
+) -> KabiPayResult<FinancialReview> {
+    return super::statement_finalize::finalize(
+        db,
+        tenant,
+        claims,
+        entitlements,
+        subject,
+        expected_revision,
+        expected_fingerprint,
+    )
+    .await;
+}
+
+#[allow(dead_code)]
+async fn finalize_legacy(
     db: &DatabaseConnection,
     tenant: Uuid,
     claims: &ClientClaims,

@@ -40,7 +40,7 @@ pub async fn save_exit_review(
 ) -> LoanResult<SavedExitReview> {
     if !matches!(
         actor.permission,
-        LoanPermission::ExitReview | LoanPermission::FnfRecovery
+        LoanPermission::ExitReview | LoanPermission::HrExitApproval
     ) || input.separation_id.is_nil()
         || input.separation_fingerprint.len() != 64
     {
@@ -48,7 +48,7 @@ pub async fn save_exit_review(
     }
     let exposure =
         preview_exit_exposure(tx, actor, input.employee_id, input.settlement_date).await?;
-    if actor.permission == LoanPermission::FnfRecovery && !exposure.loans.is_empty() {
+    if actor.permission == LoanPermission::HrExitApproval && !exposure.loans.is_empty() {
         return Err(LoanModuleError::Forbidden);
     }
     if exposure.fingerprint != input.exposure_fingerprint {
@@ -74,12 +74,12 @@ pub async fn find_exit_review(
 ) -> LoanResult<SavedExitReview> {
     if !matches!(
         actor.permission,
-        LoanPermission::ExitReview | LoanPermission::FnfRecovery
+        LoanPermission::ExitReview | LoanPermission::FnfPreparation | LoanPermission::FnfReview | LoanPermission::FnfRecovery | LoanPermission::HrExitApproval
     ) {
         return Err(LoanModuleError::Forbidden);
     }
     access::company(actor)?;
-    if actor.permission == LoanPermission::FnfRecovery {
+    if actor.permission != LoanPermission::ExitReview {
         crate::payroll_loan_state_with_actor(tx, actor).await?;
     } else {
         access::entitled(tx, actor).await?;
@@ -147,7 +147,7 @@ pub async fn authorize_exit_approval(
     actor: &LoanActorScope,
     input: &RegisteredHrApproval,
 ) -> LoanResult<ExitAuthorization> {
-    if actor.permission != LoanPermission::FnfRecovery
+    if actor.permission != LoanPermission::HrExitApproval
         || Some(input.actor_id) != actor.user_id
         || input.operation_id.is_nil()
         || input.payload_hash.len() != 64

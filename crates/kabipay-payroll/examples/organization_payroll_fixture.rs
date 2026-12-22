@@ -8,6 +8,8 @@ use axum::{
 };
 use sea_orm::{Database, DatabaseConnection};
 use uuid::Uuid;
+#[path = "support/owned_organization_payroll.rs"]
+mod owned_organization_payroll;
 
 fn fixture_url(name: &str) -> anyhow::Result<String> {
     let url = std::env::var(name)?;
@@ -35,6 +37,9 @@ fn fixture_url(name: &str) -> anyhow::Result<String> {
 }
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    if std::env::var_os("KABIPAY_ORGANIZATION_WORKFLOW_FIXTURE").is_some() {
+        return owned_organization_payroll::run().await;
+    }
     let tenant: Uuid = std::env::var("KABIPAY_FIXTURE_TENANT_ID")?.parse()?;
     let source = Database::connect(fixture_url("KABIPAY_FIXTURE_SOURCE_DATABASE_URL")?).await?;
     let ops = Database::connect(fixture_url("KABIPAY_FIXTURE_OPS_DATABASE_URL")?).await?;

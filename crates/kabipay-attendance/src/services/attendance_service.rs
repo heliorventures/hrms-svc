@@ -494,6 +494,9 @@ pub async fn create_timesheet_entry(
     project_code: Option<String>,
     description: Option<String>,
 ) -> KabiPayResult<timesheet_entry::Model> {
+    let txn = db.begin().await?;
+    crate::services::timesheet_assignment_policy::lock_employee_use(&txn, tenant_id, employee_id).await?;
+    let db = &txn;
     assert_timesheet_hours_precision(hours_worked)?;
     if hours_worked <= Decimal::ZERO {
         return Err(KabiPayError::Validation(
@@ -530,11 +533,12 @@ pub async fn create_timesheet_entry(
         hours_worked,
     )
     .await?;
-    crate::services::timesheet_project_assignment_service::assert_project_allowed_for_employee(
+    crate::services::timesheet_assignment_policy::assert_entry_catalogue(
         db,
         tenant_id,
         employee_id,
         project_code.as_deref(),
+        description.as_deref(),
     )
     .await?;
     let id = Uuid::new_v4();
@@ -556,10 +560,12 @@ pub async fn create_timesheet_entry(
         updated_at: Set(now),
     };
     am.insert(db).await?;
-    timesheet_entry::Entity::find_by_id(id)
+    let result = timesheet_entry::Entity::find_by_id(id)
         .one(db)
         .await?
-        .ok_or_else(|| KabiPayError::Internal("inserted timesheet_entry not found".into()))
+        .ok_or_else(|| KabiPayError::Internal("inserted timesheet_entry not found".into()))?;
+    txn.commit().await?;
+    Ok(result)
 }
 
 pub async fn delete_timesheet_entry(
@@ -568,6 +574,9 @@ pub async fn delete_timesheet_entry(
     employee_id: Uuid,
     entry_id: Uuid,
 ) -> KabiPayResult<bool> {
+    let txn = db.begin().await?;
+    crate::services::timesheet_assignment_policy::lock_employee_use(&txn, tenant_id, employee_id).await?;
+    let db = &txn;
     let row = timesheet_entry::Entity::find()
         .filter(timesheet_entry::Column::Id.eq(entry_id))
         .filter(timesheet_entry::Column::TenantId.eq(tenant_id))
@@ -597,6 +606,7 @@ pub async fn delete_timesheet_entry(
     am.deleted_at = Set(Some(Utc::now()));
     am.updated_at = Set(Utc::now());
     am.update(db).await?;
+    txn.commit().await?;
     Ok(true)
 }
 
@@ -610,6 +620,9 @@ pub async fn update_timesheet_entry(
     project_code: Option<String>,
     description: Option<String>,
 ) -> KabiPayResult<timesheet_entry::Model> {
+    let txn = db.begin().await?;
+    crate::services::timesheet_assignment_policy::lock_employee_use(&txn, tenant_id, employee_id).await?;
+    let db = &txn;
     assert_timesheet_hours_precision(hours_worked)?;
     if hours_worked <= Decimal::ZERO {
         return Err(KabiPayError::Validation(
@@ -672,11 +685,12 @@ pub async fn update_timesheet_entry(
         hours_worked,
     )
     .await?;
-    crate::services::timesheet_project_assignment_service::assert_project_allowed_for_employee(
+    crate::services::timesheet_assignment_policy::assert_entry_catalogue(
         db,
         tenant_id,
         employee_id,
         project_code.as_deref(),
+        description.as_deref(),
     )
     .await?;
     let now = Utc::now();
@@ -687,10 +701,12 @@ pub async fn update_timesheet_entry(
     am.description = Set(description);
     am.updated_at = Set(now);
     am.update(db).await?;
-    timesheet_entry::Entity::find_by_id(entry_id)
+    let result = timesheet_entry::Entity::find_by_id(entry_id)
         .one(db)
         .await?
-        .ok_or_else(|| KabiPayError::Internal("timesheet_entry missing after update".into()))
+        .ok_or_else(|| KabiPayError::Internal("timesheet_entry missing after update".into()))?;
+    txn.commit().await?;
+    Ok(result)
 }
 
 pub fn parse_hours(s: &str) -> KabiPayResult<Decimal> {

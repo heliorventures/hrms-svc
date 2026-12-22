@@ -16,17 +16,16 @@ use crate::resolvers::query::enrich_employee_dtos;
 use crate::resolvers::scope::{assert_employee_in_data_scope, require_tenant_rbac_admin};
 use crate::resolvers::types::{
     ClearanceChecklistItemDto, CompanyDocumentDto, CreateCompanyDocumentInput, CreateEmployeeInput,
-    EmployeeAadhaarRecordDto,
-    EmployeeBankAccountDto, EmployeeDocumentDto, EmployeeDto, EmployeePanRecordDto,
-    EmployeeEducationDto, EmployeeProfileChangeRequestDto, EmployeeWorkExperienceDto,
-    EmploymentHistoryRecordDto, MyGuidanceStateDto, OnboardingChecklistItemDto,
-    PermissionScopeAssignmentInput, ProvisionEmployeeLoginInput, ResetEmployeePasswordInput,
-    SeparationDto, SetEmployeeCompensationInput, SubmitEmployeeProfileChangeInput,
-    SubmitSeparationInput, UpdateEmployeeInput, UpdateEmployeePersonalProfileInput,
-    StagedCompanyDocumentUploadDto, UpdateEmployeeSelfServiceProfileInput,
+    EmployeeAadhaarRecordDto, EmployeeBankAccountDto, EmployeeDocumentDto, EmployeeDto,
+    EmployeeEducationDto, EmployeePanRecordDto, EmployeeProfileChangeRequestDto,
+    EmployeeWorkExperienceDto, EmploymentHistoryRecordDto, MyGuidanceStateDto,
+    OnboardingChecklistItemDto, PermissionScopeAssignmentInput, ProvisionEmployeeLoginInput,
+    ResetEmployeePasswordInput, SeparationDto, SetEmployeeCompensationInput,
+    StagedCompanyDocumentUploadDto, SubmitEmployeeProfileChangeInput, SubmitSeparationInput,
+    UpdateEmployeeInput, UpdateEmployeePersonalProfileInput, UpdateEmployeeSelfServiceProfileInput,
     UploadCompanyDocumentFileInput, UploadEmployeeDocumentInput, UploadTenantFileInput,
-    UploadedTenantFileDto, UpsertEmployeePrimaryAadhaarInput, UpsertEmployeePrimaryBankInput,
-    UpsertEmployeeEducationInput, UpsertEmployeePrimaryPanInput,
+    UploadedTenantFileDto, UpsertEmployeeEducationInput, UpsertEmployeePrimaryAadhaarInput,
+    UpsertEmployeePrimaryBankInput, UpsertEmployeePrimaryPanInput,
     UpsertEmployeeWorkExperienceInput,
 };
 use crate::services::company_document_service;
@@ -38,12 +37,11 @@ use crate::services::employee_service::{
 use crate::services::employment_history_service;
 use crate::services::offboarding_fnf_service;
 use crate::services::onboarding_service;
-use crate::services::profile_extras_service;
 use crate::services::profile_change_service::{self, NewProfileChange};
+use crate::services::profile_extras_service;
 use crate::services::profile_record_service::{
     self, EducationRecordInput, WorkExperienceRecordInput,
 };
-use crate::services::rbac_admin_service;
 use crate::services::separation_service;
 use rust_decimal::Decimal;
 
@@ -110,7 +108,9 @@ async fn upload_profile_document(
     }
     let bytes = STANDARD
         .decode(input.content_base64.as_bytes())
-        .map_err(|error| KabiPayError::Validation(format!("contentBase64: {error}")).into_graphql())?;
+        .map_err(|error| {
+            KabiPayError::Validation(format!("contentBase64: {error}")).into_graphql()
+        })?;
     document_file_service::upload_employee_document(
         db,
         tenant_id,
@@ -248,6 +248,69 @@ pub struct MutationRoot;
 
 #[Object]
 impl MutationRoot {
+    async fn start_probation_case(&self,ctx:&Context<'_>,input:super::probation_workflow::StartProbationCaseInput)->Result<ID> { super::probation_workflow::start(ctx,input).await }
+    async fn review_probation_admission_facts(&self,ctx:&Context<'_>,input:super::probation_facts::ReviewProbationAdmissionFactsInput)->Result<ID> { super::probation_facts::review(ctx,input).await }
+    async fn assess_probation_case(&self,ctx:&Context<'_>,input:super::probation_workflow::AssessProbationCaseInput)->Result<bool> { super::probation_workflow::assess(ctx,input).await }
+    async fn decide_probation_case(&self,ctx:&Context<'_>,input:super::probation_workflow::DecideProbationCaseInput)->Result<bool> { super::probation_workflow::decide(ctx,input).await }
+    async fn retry_probation_release(&self,ctx:&Context<'_>,input:super::probation_workflow::RetryProbationReleaseInput)->Result<bool> { super::probation_workflow::retry_release(ctx,input).await }
+    async fn reroute_probation_case(&self,ctx:&Context<'_>,input:super::probation_workflow::RerouteProbationCaseInput)->Result<ID> { super::probation_workflow::reroute(ctx,input).await }
+    async fn review_legacy_probation(&self,ctx:&Context<'_>,input:super::probation_workflow::ReviewLegacyProbationInput)->Result<bool> { super::probation_workflow::review_legacy(ctx,input).await }
+    async fn delegate_probation_hod(&self,ctx:&Context<'_>,input:super::probation_workflow::DelegateProbationHodInput)->Result<bool> { super::probation_workflow::delegate_hod(ctx,input).await }
+    async fn cancel_probation_case(&self,ctx:&Context<'_>,input:super::probation_workflow::RerouteProbationCaseInput)->Result<bool> { super::probation_workflow::cancel(ctx,input).await }
+    async fn configure_probation_policy(&self, ctx: &Context<'_>, input: super::probation_policy::ConfigureProbationPolicyInput) -> Result<super::probation_policy::ProbationPolicy> {
+        super::probation_policy::configure(ctx, input).await
+    }
+    async fn change_employee_probation(
+        &self,
+        ctx: &Context<'_>,
+        input: super::types::ChangeEmployeeProbationInput,
+    ) -> Result<super::types::EmployeeProbationState> {
+        require_employee_mutation_rbac(ctx)?;
+        let actor = require_client_claims(ctx)?.sub;
+        let tenant = require_tenant_id(ctx)?;
+        let employee = parse_uuid(&input.employee_id, "employeeId")?;
+        let db = tenant_db(ctx, tenant).await?;
+        assert_employee_in_data_scope(ctx, &db, tenant, employee).await?;
+        let today = TenantBusinessClock::load(ops_db(ctx)?, tenant)
+            .await
+            .map_err(KabiPayError::into_graphql)?
+            .now_date();
+        crate::services::probation::change(
+            &db,
+            tenant,
+            employee,
+            actor,
+            &input.action,
+            input.date,
+            &input.reason,
+            input.expected_revision,
+            today,
+        )
+        .await
+        .map(Into::into)
+        .map_err(KabiPayError::into_graphql)
+    }
+    async fn rename_department(
+        &self,
+        ctx: &Context<'_>,
+        id: ID,
+        name: String,
+    ) -> Result<super::types::DepartmentDto> {
+        super::department_types::require_department_authority(ctx)?;
+        let tenant = require_tenant_id(ctx)?;
+        let actor = require_client_claims(ctx)?.sub;
+        let db = tenant_db(ctx, tenant).await?;
+        crate::services::department_repository::rename(
+            &db,
+            tenant,
+            actor,
+            parse_uuid(&id, "id")?,
+            &name,
+        )
+        .await
+        .map(Into::into)
+        .map_err(KabiPayError::into_graphql)
+    }
     async fn create_department(
         &self,
         ctx: &Context<'_>,
@@ -256,36 +319,123 @@ impl MutationRoot {
         super::department_types::require_department_authority(ctx)?;
         let tenant = require_tenant_id(ctx)?;
         let actor = require_client_claims(ctx)?.sub;
-        let parent_department_id = input.parent_department_id.as_ref()
-            .map(|id| parse_uuid(id, "parentDepartmentId")).transpose()?;
+        let parent_department_id = input
+            .parent_department_id
+            .as_ref()
+            .map(|id| parse_uuid(id, "parentDepartmentId"))
+            .transpose()?;
         let db = tenant_db(ctx, tenant).await?;
-        let command = crate::services::department_repository::CreateDepartmentCommand {
-            name: input.name, code: input.code, parent_department_id,
-        };
-        crate::services::department_repository::create(&db, tenant, actor, command)
-            .await.map(Into::into).map_err(KabiPayError::into_graphql)
+        crate::services::department_repository::create_generated(
+            &db,
+            tenant,
+            actor,
+            input.name,
+            parent_department_id,
+        )
+        .await
+        .map(Into::into)
+        .map_err(KabiPayError::into_graphql)
     }
 
-    async fn save_company_location(&self, ctx: &Context<'_>, input: super::company_location_types::SaveCompanyLocationInput) -> Result<super::company_location_types::CompanyLocation> {
-        super::company_location_types::require_location_authority(ctx,false)?;
-        let tenant = require_tenant_id(ctx)?; let actor = require_client_claims(ctx)?.sub; let db = tenant_db(ctx,tenant).await?;
-        let command = crate::services::company_location_repository::SaveLocationCommand { id:input.id.as_ref().map(|id|parse_uuid(id,"id")).transpose()?,expected_updated_at:input.expected_updated_at,name:input.name,address:input.address,city:input.city,state:input.state,country:input.country };
-        crate::services::company_location_repository::save_location(&db,tenant,actor,command).await.map(Into::into).map_err(KabiPayError::into_graphql)
+    async fn save_company_location(
+        &self,
+        ctx: &Context<'_>,
+        input: super::company_location_types::SaveCompanyLocationInput,
+    ) -> Result<super::company_location_types::CompanyLocation> {
+        super::company_location_types::require_location_authority(ctx, false)?;
+        let tenant = require_tenant_id(ctx)?;
+        let actor = require_client_claims(ctx)?.sub;
+        let db = tenant_db(ctx, tenant).await?;
+        let command = crate::services::company_location_repository::SaveLocationCommand {
+            id: input
+                .id
+                .as_ref()
+                .map(|id| parse_uuid(id, "id"))
+                .transpose()?,
+            expected_updated_at: input.expected_updated_at,
+            name: input.name,
+            address: input.address,
+            city: input.city,
+            state: input.state,
+            country: input.country,
+        };
+        crate::services::company_location_repository::save_location(&db, tenant, actor, command)
+            .await
+            .map(Into::into)
+            .map_err(KabiPayError::into_graphql)
     }
-    async fn retire_company_location(&self, ctx: &Context<'_>, id: ID, expected_updated_at: chrono::DateTime<chrono::Utc>) -> Result<super::company_location_types::CompanyLocation> {
-        super::company_location_types::require_location_authority(ctx,false)?;
-        let tenant = require_tenant_id(ctx)?; let actor = require_client_claims(ctx)?.sub; let db = tenant_db(ctx,tenant).await?;
-        let clock = TenantBusinessClock::load(ops_db(ctx)?,tenant).await.map_err(KabiPayError::into_graphql)?;
-        crate::services::company_location_repository::retire_location(&db,tenant,actor,parse_uuid(&id,"id")?,expected_updated_at,clock.now_date()).await.map(Into::into).map_err(KabiPayError::into_graphql)
+    async fn retire_company_location(
+        &self,
+        ctx: &Context<'_>,
+        id: ID,
+        expected_updated_at: chrono::DateTime<chrono::Utc>,
+    ) -> Result<super::company_location_types::CompanyLocation> {
+        super::company_location_types::require_location_authority(ctx, false)?;
+        let tenant = require_tenant_id(ctx)?;
+        let actor = require_client_claims(ctx)?.sub;
+        let db = tenant_db(ctx, tenant).await?;
+        let clock = TenantBusinessClock::load(ops_db(ctx)?, tenant)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
+        crate::services::company_location_repository::retire_location(
+            &db,
+            tenant,
+            actor,
+            parse_uuid(&id, "id")?,
+            expected_updated_at,
+            clock.now_date(),
+        )
+        .await
+        .map(Into::into)
+        .map_err(KabiPayError::into_graphql)
     }
-    async fn assign_employee_location(&self, ctx: &Context<'_>, input: super::company_location_types::AssignEmployeeLocationInput) -> Result<super::company_location_types::EmployeeLocationAssignment> {
-        super::company_location_types::require_location_authority(ctx,false)?;
-        let tenant = require_tenant_id(ctx)?; let actor = require_client_claims(ctx)?.sub; let db = tenant_db(ctx,tenant).await?;
-        let clock = TenantBusinessClock::load(ops_db(ctx)?,tenant).await.map_err(KabiPayError::into_graphql)?;
-        let location = input.location_id.as_ref().map(|id|parse_uuid(id,"locationId")).transpose()?;
-        let row = crate::services::company_location_repository::assign_employee_location(&db,tenant,parse_uuid(&input.employee_id,"employeeId")?,actor,location,input.effective_date,input.expected_revision,clock).await.map_err(KabiPayError::into_graphql)?;
-        let name = if let Some(id) = location { Some(crate::services::company_location_repository::active_location(&db,tenant,id).await.map_err(KabiPayError::into_graphql)?.name) } else { None };
-        Ok(super::company_location_types::EmployeeLocationAssignment { employee_id:input.employee_id,location_id:location.map(Into::into),location_name:name,effective_from:Some(row.effective_from),revision:row.revision,business_date:clock.now_date() })
+    async fn assign_employee_location(
+        &self,
+        ctx: &Context<'_>,
+        input: super::company_location_types::AssignEmployeeLocationInput,
+    ) -> Result<super::company_location_types::EmployeeLocationAssignment> {
+        super::company_location_types::require_location_authority(ctx, false)?;
+        let tenant = require_tenant_id(ctx)?;
+        let actor = require_client_claims(ctx)?.sub;
+        let db = tenant_db(ctx, tenant).await?;
+        let clock = TenantBusinessClock::load(ops_db(ctx)?, tenant)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
+        let location = input
+            .location_id
+            .as_ref()
+            .map(|id| parse_uuid(id, "locationId"))
+            .transpose()?;
+        let row = crate::services::company_location_repository::assign_employee_location(
+            &db,
+            tenant,
+            parse_uuid(&input.employee_id, "employeeId")?,
+            actor,
+            location,
+            input.effective_date,
+            input.expected_revision,
+            clock,
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
+        let name = if let Some(id) = location {
+            Some(
+                crate::services::company_location_repository::active_location(&db, tenant, id)
+                    .await
+                    .map_err(KabiPayError::into_graphql)?
+                    .name,
+            )
+        } else {
+            None
+        };
+        Ok(super::company_location_types::EmployeeLocationAssignment {
+            employee_id: input.employee_id,
+            location_id: location.map(Into::into),
+            location_name: name,
+            effective_from: Some(row.effective_from),
+            revision: row.revision,
+            business_date: clock.now_date(),
+        })
     }
     /// Idempotently dismiss the overview for the authenticated user.
     async fn dismiss_my_application_overview(
@@ -303,13 +453,66 @@ impl MutationRoot {
         })
     }
 
-    async fn save_prejoining_config(&self, ctx: &Context<'_>, config: async_graphql::Json<serde_json::Value>) -> Result<async_graphql::Json<serde_json::Value>> { super::prejoining::save_config(ctx, config).await }
-    async fn invite_prejoining(&self, ctx: &Context<'_>, email: String, send_email: bool) -> Result<super::prejoining::PrejoiningInvitation> { super::prejoining::invite(ctx, email, send_email).await }
-    async fn reissue_prejoining(&self, ctx: &Context<'_>, id: ID, revision: i32, send_email: bool) -> Result<super::prejoining::PrejoiningInvitation> { super::prejoining::reissue(ctx, id, revision, send_email).await }
-    async fn request_prejoining_changes(&self, ctx: &Context<'_>, id: ID, revision: i32, feedback: String) -> Result<super::prejoining::PrejoiningCandidate> { super::prejoining::review(ctx, id, revision, "REQUEST_CHANGES", Some(feedback)).await }
-    async fn approve_prejoining(&self, ctx: &Context<'_>, id: ID, revision: i32) -> Result<super::prejoining::PrejoiningCandidate> { super::prejoining::review(ctx, id, revision, "APPROVE", None).await }
-    async fn cancel_prejoining(&self, ctx: &Context<'_>, id: ID, revision: i32) -> Result<super::prejoining::PrejoiningCandidate> { super::prejoining::review(ctx, id, revision, "CANCEL", None).await }
-    async fn confirm_prejoining_joined(&self, ctx: &Context<'_>, input: super::prejoining::ConfirmPrejoiningInput) -> Result<super::prejoining::PrejoiningCandidate> { super::prejoining::confirm(ctx, input).await }
+    async fn save_prejoining_config(
+        &self,
+        ctx: &Context<'_>,
+        config: async_graphql::Json<serde_json::Value>,
+    ) -> Result<async_graphql::Json<serde_json::Value>> {
+        super::prejoining::save_config(ctx, config).await
+    }
+    async fn invite_prejoining(
+        &self,
+        ctx: &Context<'_>,
+        email: String,
+        send_email: bool,
+    ) -> Result<super::prejoining::PrejoiningInvitation> {
+        super::prejoining::invite(ctx, email, send_email).await
+    }
+    async fn reissue_prejoining(
+        &self,
+        ctx: &Context<'_>,
+        id: ID,
+        revision: i32,
+        send_email: bool,
+    ) -> Result<super::prejoining::PrejoiningInvitation> {
+        super::prejoining::reissue(ctx, id, revision, send_email).await
+    }
+    async fn request_prejoining_changes(
+        &self,
+        ctx: &Context<'_>,
+        id: ID,
+        revision: i32,
+        feedback: String,
+    ) -> Result<super::prejoining::PrejoiningCandidate> {
+        super::prejoining::review(ctx, id, revision, "REQUEST_CHANGES", Some(feedback)).await
+    }
+    async fn approve_prejoining(
+        &self,
+        ctx: &Context<'_>,
+        id: ID,
+        revision: i32,
+    ) -> Result<super::prejoining::PrejoiningCandidate> {
+        super::prejoining::review(ctx, id, revision, "APPROVE", None).await
+    }
+    async fn cancel_prejoining(
+        &self,
+        ctx: &Context<'_>,
+        id: ID,
+        revision: i32,
+    ) -> Result<super::prejoining::PrejoiningCandidate> {
+        super::prejoining::review(ctx, id, revision, "CANCEL", None).await
+    }
+    async fn confirm_prejoining_joined(
+        &self,
+        ctx: &Context<'_>,
+        input: super::prejoining::ConfirmPrejoiningInput,
+    ) -> Result<super::prejoining::PrejoiningCandidate> {
+        super::prejoining::confirm(ctx, input).await
+    }
+    async fn configure_employee_code_policy(&self,ctx:&Context<'_>,input:super::employee_controls::ConfigureEmployeeCodePolicyInput)->Result<super::employee_controls::EmployeeCodePolicy> {
+        super::employee_controls::configure(ctx,input).await
+    }
+
     async fn create_employee(
         &self,
         ctx: &Context<'_>,
@@ -320,12 +523,21 @@ impl MutationRoot {
         let db = tenant_db(ctx, tenant_id).await?;
 
         let login_account = input.login_account;
+        let actor = require_client_claims(ctx)?.sub;
+        let request_id = input.request_id.as_ref().map(|id|parse_uuid(id,"requestId")).transpose()?;
+        let command = crate::services::employee_create::EmployeeCreateCommand {
+            request_id,
+            override_reason: input.code_override_reason,
+            override_authorized: require_client_claims(ctx)?.has_any_permission(&["employee:code_override"])
+                && require_client_claims(ctx)?.scope_for_permission("employee:code_override") == Some(kabipay_common::context::ScopeType::All),
+        };
+        let entitled=super::tenant_roles::entitlements(ctx).await?;
         if login_account.is_some() {
             require_tenant_rbac_admin(ctx)?;
         }
 
         let data = NewEmployee {
-            employee_code: input.employee_code,
+            employee_code: input.employee_code.unwrap_or_default(),
             first_name: input.first_name,
             last_name: input.last_name,
             date_of_joining: input.date_of_joining,
@@ -345,27 +557,31 @@ impl MutationRoot {
                 validate_admin_password(login.initial_password, "initialPassword")?;
             let password_hash = hash_password_async(initial_password).await?;
             let role_ids = parse_role_ids(login.role_ids)?;
-            employee_service::create_with_login_for_actor(
+            crate::services::employee_create::create_for_actor(
                 &db,
                 tenant_id,
+                actor,
                 data,
-                employee_service::NewLoginAccount {
+                Some(employee_service::NewLoginAccount {
                     username: login.username,
                     email: login.email,
                     password_hash,
                     role_ids,
-                },
-                Some(require_client_claims(ctx)?.sub),
+                }),
+                command,
+                &entitled,
             )
             .await
             .map_err(KabiPayError::into_graphql)?
         } else {
-            employee_service::create(&db, tenant_id, data)
+            crate::services::employee_create::create_for_actor(&db, tenant_id, actor, data, None, command, &entitled)
                 .await
                 .map_err(KabiPayError::into_graphql)?
         };
-        let mut enriched=enrich_employee_dtos(&db,tenant_id,vec![EmployeeDto::from(m)]).await?;
-        enriched.pop().ok_or_else(||KabiPayError::Internal("Employee presentation unavailable".into()).into_graphql())
+        let mut enriched = enrich_employee_dtos(&db, tenant_id, vec![EmployeeDto::from(m)]).await?;
+        enriched.pop().ok_or_else(|| {
+            KabiPayError::Internal("Employee presentation unavailable".into()).into_graphql()
+        })
     }
 
     async fn provision_employee_login(
@@ -380,9 +596,11 @@ impl MutationRoot {
         let initial_password = validate_admin_password(input.initial_password, "initialPassword")?;
         let password_hash = hash_password_async(initial_password).await?;
         let role_ids = parse_role_ids(input.role_ids)?;
-        let m = employee_service::provision_login_for_actor(
+        let entitled=super::tenant_roles::entitlements(ctx).await?;
+        let m = crate::services::tenant_role_lifecycle::provision_login(
             &db,
             tenant_id,
+            require_client_claims(ctx)?.sub,
             employee_id,
             employee_service::NewLoginAccount {
                 username: input.username,
@@ -390,12 +608,14 @@ impl MutationRoot {
                 password_hash,
                 role_ids,
             },
-            Some(require_client_claims(ctx)?.sub),
+            &entitled,
         )
         .await
         .map_err(KabiPayError::into_graphql)?;
-        let mut enriched=enrich_employee_dtos(&db,tenant_id,vec![EmployeeDto::from(m)]).await?;
-        enriched.pop().ok_or_else(||KabiPayError::Internal("Employee presentation unavailable".into()).into_graphql())
+        let mut enriched = enrich_employee_dtos(&db, tenant_id, vec![EmployeeDto::from(m)]).await?;
+        enriched.pop().ok_or_else(|| {
+            KabiPayError::Internal("Employee presentation unavailable".into()).into_graphql()
+        })
     }
 
     async fn reset_employee_password(
@@ -409,9 +629,15 @@ impl MutationRoot {
         let employee_id = parse_uuid(&input.employee_id, "employeeId")?;
         let new_password = validate_admin_password(input.new_password, "newPassword")?;
         let password_hash = hash_password_async(new_password).await?;
-        employee_service::reset_linked_user_password_for_actor(&db, tenant_id, employee_id, password_hash, Some(require_client_claims(ctx)?.sub))
-            .await
-            .map_err(KabiPayError::into_graphql)?;
+        employee_service::reset_linked_user_password_for_actor(
+            &db,
+            tenant_id,
+            employee_id,
+            password_hash,
+            Some(require_client_claims(ctx)?.sub),
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
         Ok(true)
     }
 
@@ -442,11 +668,19 @@ impl MutationRoot {
             user_id: opt_uuid(&input.user_id, "userId")?,
             linked_user_email: input.linked_user_email,
         };
-        let m = employee_service::update_for_actor(&db, tenant_id, eid, patch, ctx.data_opt::<ClientClaims>().map(|c|c.sub))
-            .await
-            .map_err(KabiPayError::into_graphql)?;
-        let mut enriched=enrich_employee_dtos(&db,tenant_id,vec![EmployeeDto::from(m)]).await?;
-        enriched.pop().ok_or_else(||KabiPayError::Internal("Employee presentation unavailable".into()).into_graphql())
+        let m = employee_service::update_for_actor(
+            &db,
+            tenant_id,
+            eid,
+            patch,
+            ctx.data_opt::<ClientClaims>().map(|c| c.sub),
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
+        let mut enriched = enrich_employee_dtos(&db, tenant_id, vec![EmployeeDto::from(m)]).await?;
+        enriched.pop().ok_or_else(|| {
+            KabiPayError::Internal("Employee presentation unavailable".into()).into_graphql()
+        })
     }
 
     /// HR: set or update monthly salary for an employee (`employment_history`), effective from a date.
@@ -491,8 +725,13 @@ impl MutationRoot {
         assert_employee_in_data_scope(ctx, &db, tenant_id, eid).await?;
         let claims = require_client_claims(ctx)?;
         let m = upload_profile_document(
-            &db, tenant_id, claims.sub, claims.can_manage_employee_directory(), input,
-        ).await?;
+            &db,
+            tenant_id,
+            claims.sub,
+            claims.can_manage_employee_directory(),
+            input,
+        )
+        .await?;
         enrich_employee_document_dto(&db, tenant_id, m).await
     }
 
@@ -722,7 +961,8 @@ impl MutationRoot {
         )
         .await
         .map_err(KabiPayError::into_graphql)?;
-        let mut enriched = enrich_employee_dtos(&db, tenant_id, vec![EmployeeDto::from(updated)]).await?;
+        let mut enriched =
+            enrich_employee_dtos(&db, tenant_id, vec![EmployeeDto::from(updated)]).await?;
         enriched.pop().ok_or_else(|| {
             KabiPayError::Internal("updated employee profile missing".into()).into_graphql()
         })
@@ -786,11 +1026,13 @@ impl MutationRoot {
         let existing = profile_change_service::find_request(&db, tenant_id, request_id)
             .await
             .map_err(KabiPayError::into_graphql)?
-            .ok_or_else(|| KabiPayError::NotFound {
-                entity: "employeeProfileChangeRequest",
-                id: request_id.to_string(),
-            }
-            .into_graphql())?;
+            .ok_or_else(|| {
+                KabiPayError::NotFound {
+                    entity: "employeeProfileChangeRequest",
+                    id: request_id.to_string(),
+                }
+                .into_graphql()
+            })?;
         assert_employee_in_data_scope(ctx, &db, tenant_id, existing.employee_id).await?;
         let row = profile_change_service::cancel_request(
             &db,
@@ -819,11 +1061,13 @@ impl MutationRoot {
         let existing = profile_change_service::find_request(&db, tenant_id, request_id)
             .await
             .map_err(KabiPayError::into_graphql)?
-            .ok_or_else(|| KabiPayError::NotFound {
-                entity: "employeeProfileChangeRequest",
-                id: request_id.to_string(),
-            }
-            .into_graphql())?;
+            .ok_or_else(|| {
+                KabiPayError::NotFound {
+                    entity: "employeeProfileChangeRequest",
+                    id: request_id.to_string(),
+                }
+                .into_graphql()
+            })?;
         assert_employee_in_data_scope(ctx, &db, tenant_id, existing.employee_id).await?;
         let row = profile_change_service::resolve_request(
             &db,
@@ -955,14 +1199,39 @@ impl MutationRoot {
         assert_employee_in_data_scope(ctx, &db, tenant_id, employee_id).await?;
         let viewer_id = resolve_client_employee_id(ctx, &db, tenant_id).await.ok();
         if viewer_id != Some(employee_id) && !claims.can_manage_employee_directory() {
-            return Err(KabiPayError::Forbidden("education evidence may only be uploaded by the employee or HR".into()).into_graphql());
+            return Err(KabiPayError::Forbidden(
+                "education evidence may only be uploaded by the employee or HR".into(),
+            )
+            .into_graphql());
         }
         let record_id = parse_uuid(&education_id, "educationId")?;
-        let document = upload_profile_document(&db, tenant_id, claims.sub, claims.can_manage_employee_directory(), input).await?;
-        match profile_record_service::link_education_evidence(&db, tenant_id, employee_id, record_id, document.id).await {
+        let document = upload_profile_document(
+            &db,
+            tenant_id,
+            claims.sub,
+            claims.can_manage_employee_directory(),
+            input,
+        )
+        .await?;
+        match profile_record_service::link_education_evidence(
+            &db,
+            tenant_id,
+            employee_id,
+            record_id,
+            document.id,
+        )
+        .await
+        {
             Ok(row) => education_dto(&db, tenant_id, row).await,
             Err(error) => {
-                if let Err(cleanup_error) = document_file_service::cleanup_unlinked_employee_document(&db, tenant_id, document.id).await {
+                if let Err(cleanup_error) =
+                    document_file_service::cleanup_unlinked_employee_document(
+                        &db,
+                        tenant_id,
+                        document.id,
+                    )
+                    .await
+                {
                     tracing::error!(
                         tenant_id = %tenant_id,
                         code = cleanup_error.code(),
@@ -989,12 +1258,15 @@ impl MutationRoot {
         let existing = profile_record_service::find_education(&db, tenant_id, education_id)
             .await
             .map_err(KabiPayError::into_graphql)?
-            .ok_or_else(|| KabiPayError::NotFound {
-                entity: "employeeEducation",
-                id: education_id.to_string(),
-            }
-            .into_graphql())?;
-        if resolve_client_employee_id(ctx, &db, tenant_id).await.ok() == Some(existing.employee_id) {
+            .ok_or_else(|| {
+                KabiPayError::NotFound {
+                    entity: "employeeEducation",
+                    id: education_id.to_string(),
+                }
+                .into_graphql()
+            })?;
+        if resolve_client_employee_id(ctx, &db, tenant_id).await.ok() == Some(existing.employee_id)
+        {
             return Err(KabiPayError::Forbidden(
                 "employees cannot verify their own education evidence".into(),
             )
@@ -1130,14 +1402,39 @@ impl MutationRoot {
         assert_employee_in_data_scope(ctx, &db, tenant_id, employee_id).await?;
         let viewer_id = resolve_client_employee_id(ctx, &db, tenant_id).await.ok();
         if viewer_id != Some(employee_id) && !claims.can_manage_employee_directory() {
-            return Err(KabiPayError::Forbidden("work evidence may only be uploaded by the employee or HR".into()).into_graphql());
+            return Err(KabiPayError::Forbidden(
+                "work evidence may only be uploaded by the employee or HR".into(),
+            )
+            .into_graphql());
         }
         let record_id = parse_uuid(&work_experience_id, "workExperienceId")?;
-        let document = upload_profile_document(&db, tenant_id, claims.sub, claims.can_manage_employee_directory(), input).await?;
-        match profile_record_service::link_work_evidence(&db, tenant_id, employee_id, record_id, document.id).await {
+        let document = upload_profile_document(
+            &db,
+            tenant_id,
+            claims.sub,
+            claims.can_manage_employee_directory(),
+            input,
+        )
+        .await?;
+        match profile_record_service::link_work_evidence(
+            &db,
+            tenant_id,
+            employee_id,
+            record_id,
+            document.id,
+        )
+        .await
+        {
             Ok(row) => work_experience_dto(&db, tenant_id, row).await,
             Err(error) => {
-                if let Err(cleanup_error) = document_file_service::cleanup_unlinked_employee_document(&db, tenant_id, document.id).await {
+                if let Err(cleanup_error) =
+                    document_file_service::cleanup_unlinked_employee_document(
+                        &db,
+                        tenant_id,
+                        document.id,
+                    )
+                    .await
+                {
                     tracing::error!(
                         tenant_id = %tenant_id,
                         code = cleanup_error.code(),
@@ -1161,19 +1458,19 @@ impl MutationRoot {
         let tenant_id = require_tenant_id(ctx)?;
         let db = tenant_db(ctx, tenant_id).await?;
         let work_experience_id = parse_uuid(&work_experience_id, "workExperienceId")?;
-        let existing = profile_record_service::find_work_experience(
-            &db,
-            tenant_id,
-            work_experience_id,
-        )
-        .await
-        .map_err(KabiPayError::into_graphql)?
-        .ok_or_else(|| KabiPayError::NotFound {
-            entity: "employeeWorkExperience",
-            id: work_experience_id.to_string(),
-        }
-        .into_graphql())?;
-        if resolve_client_employee_id(ctx, &db, tenant_id).await.ok() == Some(existing.employee_id) {
+        let existing =
+            profile_record_service::find_work_experience(&db, tenant_id, work_experience_id)
+                .await
+                .map_err(KabiPayError::into_graphql)?
+                .ok_or_else(|| {
+                    KabiPayError::NotFound {
+                        entity: "employeeWorkExperience",
+                        id: work_experience_id.to_string(),
+                    }
+                    .into_graphql()
+                })?;
+        if resolve_client_employee_id(ctx, &db, tenant_id).await.ok() == Some(existing.employee_id)
+        {
             return Err(KabiPayError::Forbidden(
                 "employees cannot verify their own work experience evidence".into(),
             )
@@ -1470,7 +1767,10 @@ impl MutationRoot {
             .map_err(KabiPayError::into_graphql)?
             .now_date();
         let sid = parse_uuid(&separation_id, "separationId")?;
-        let review_id = finance_review_id.as_ref().map(|id| parse_uuid(id, "financeReviewId")).transpose()?;
+        let review_id = finance_review_id
+            .as_ref()
+            .map(|id| parse_uuid(id, "financeReviewId"))
+            .transpose()?;
         let m = crate::services::exit_approval::approve(
             &db,
             tenant_id,
@@ -1488,14 +1788,27 @@ impl MutationRoot {
     async fn cancel_exit_approval(&self, ctx: &Context<'_>, operation_id: ID) -> Result<bool> {
         require_offboarding_hr_mutation(ctx)?;
         let claims = require_client_claims(ctx)?;
-        if kabipay_common::client_data_scope::data_scope_from_claims(Some(claims), "onboarding:manage")
-            .map_err(KabiPayError::into_graphql)? != kabipay_common::context::ScopeType::All {
-            return Err(KabiPayError::Forbidden("Exit approval cancellation requires ALL HR scope".into()).into_graphql());
+        if kabipay_common::client_data_scope::data_scope_from_claims(
+            Some(claims),
+            "onboarding:manage",
+        )
+        .map_err(KabiPayError::into_graphql)?
+            != kabipay_common::context::ScopeType::All
+        {
+            return Err(KabiPayError::Forbidden(
+                "Exit approval cancellation requires ALL HR scope".into(),
+            )
+            .into_graphql());
         }
         let tenant = require_tenant_id(ctx)?;
         let db = tenant_db(ctx, tenant).await?;
-        crate::services::finance_operation::cancel(&db, tenant, parse_uuid(&operation_id, "operationId")?)
-            .await.map_err(KabiPayError::into_graphql)?;
+        crate::services::finance_operation::cancel(
+            &db,
+            tenant,
+            parse_uuid(&operation_id, "operationId")?,
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
         Ok(true)
     }
 
@@ -1533,9 +1846,14 @@ impl MutationRoot {
         let tenant_id = require_tenant_id(ctx)?;
         let db = tenant_db(ctx, tenant_id).await?;
         let sid = parse_uuid(&separation_id, "separationId")?;
-        offboarding_fnf_service::backfill_approved_artifacts(&db, tenant_id, sid, require_client_claims(ctx)?)
-            .await
-            .map_err(KabiPayError::into_graphql)?;
+        offboarding_fnf_service::backfill_approved_artifacts(
+            &db,
+            tenant_id,
+            sid,
+            require_client_claims(ctx)?,
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
         Ok(true)
     }
 
@@ -1559,21 +1877,37 @@ impl MutationRoot {
         Ok(ClearanceChecklistItemDto::from(m))
     }
 
+    async fn create_tenant_role(&self,ctx:&Context<'_>,name:String,reason:String)->Result<super::tenant_roles::TenantRoleControl> {
+        super::tenant_roles::change(ctx,None,Some(name),None,reason).await
+    }
+    async fn rename_tenant_role(&self,ctx:&Context<'_>,role_id:ID,name:String,expected_revision:i64,reason:String)->Result<super::tenant_roles::TenantRoleControl> {
+        super::tenant_roles::change(ctx,Some(role_id),Some(name),Some(expected_revision),reason).await
+    }
+    async fn archive_tenant_role(&self,ctx:&Context<'_>,role_id:ID,expected_revision:i64,reason:String)->Result<bool> {
+        super::tenant_roles::change(ctx,Some(role_id),None,Some(expected_revision),reason).await?;Ok(true)
+    }
+
     /// Replace permissions and exact scopes atomically, preserving administrator availability.
     async fn set_role_access(
-        &self, ctx: &Context<'_>, role_id: ID, permission_ids: Vec<ID>,
+        &self,
+        ctx: &Context<'_>,
+        role_id: ID,
+        permission_ids: Vec<ID>,
         scopes: Vec<PermissionScopeAssignmentInput>,
+        expected_revision: Option<i64>,
+        reason: Option<String>,
     ) -> Result<bool> {
         require_tenant_rbac_admin(ctx)?;
-        let tenant_id = require_tenant_id(ctx)?;
-        let db = tenant_db(ctx, tenant_id).await?;
         let rid = parse_uuid(&role_id, "roleId")?;
-        let pids = permission_ids.iter().map(|id| parse_uuid(id, "permissionId"))
+        let pids = permission_ids
+            .iter()
+            .map(|id| parse_uuid(id, "permissionId"))
             .collect::<Result<Vec<_>>>()?;
-        let scopes = scopes.into_iter().map(|s| (s.resource, s.action, s.scope_type)).collect();
-        rbac_admin_service::set_role_access_for_actor(&db, tenant_id, rid, pids, scopes, Some(require_client_claims(ctx)?.sub))
-            .await.map_err(KabiPayError::into_graphql)?;
-        Ok(true)
+        let scopes = scopes
+            .into_iter()
+            .map(|s| (s.resource, s.action, s.scope_type))
+            .collect();
+        super::tenant_roles::access(ctx,rid,Some(pids),Some(scopes),expected_revision,reason).await
     }
 
     /// Compatibility endpoint: new grants require scope via setRoleAccess.
@@ -1582,19 +1916,16 @@ impl MutationRoot {
         ctx: &Context<'_>,
         role_id: ID,
         permission_ids: Vec<ID>,
+        expected_revision: Option<i64>,
+        reason: Option<String>,
     ) -> Result<bool> {
         let _ = require_tenant_rbac_admin(ctx)?;
-        let tenant_id = require_tenant_id(ctx)?;
-        let db = tenant_db(ctx, tenant_id).await?;
         let rid = parse_uuid(&role_id, "roleId")?;
         let mut pids = Vec::with_capacity(permission_ids.len());
         for id in permission_ids {
             pids.push(parse_uuid(&id, "permissionId")?);
         }
-        rbac_admin_service::set_role_permissions_for_actor(&db, tenant_id, rid, pids, Some(require_client_claims(ctx)?.sub))
-            .await
-            .map_err(KabiPayError::into_graphql)?;
-        Ok(true)
+        super::tenant_roles::access(ctx,rid,Some(pids),None,expected_revision,reason).await
     }
 
     /// Replace `user_role` rows for a user. Caller must re-login to refresh JWT claims.
@@ -1612,9 +1943,17 @@ impl MutationRoot {
         for id in role_ids {
             rids.push(parse_uuid(&id, "roleId")?);
         }
-        rbac_admin_service::set_user_roles_for_actor(&db, tenant_id, uid, rids, Some(require_client_claims(ctx)?.sub))
-            .await
-            .map_err(KabiPayError::into_graphql)?;
+        let entitled=super::tenant_roles::entitlements(ctx).await?;
+        crate::services::tenant_role_lifecycle::assign_user_roles(
+            &db,
+            tenant_id,
+            require_client_claims(ctx)?.sub,
+            uid,
+            rids,
+            &entitled,
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
         Ok(true)
     }
 
@@ -1624,18 +1963,15 @@ impl MutationRoot {
         ctx: &Context<'_>,
         role_id: ID,
         scopes: Vec<PermissionScopeAssignmentInput>,
+        expected_revision: Option<i64>,
+        reason: Option<String>,
     ) -> Result<bool> {
         let _ = require_tenant_rbac_admin(ctx)?;
-        let tenant_id = require_tenant_id(ctx)?;
-        let db = tenant_db(ctx, tenant_id).await?;
         let rid = parse_uuid(&role_id, "roleId")?;
         let tuples: Vec<(String, String, String)> = scopes
             .into_iter()
             .map(|s| (s.resource, s.action, s.scope_type))
             .collect();
-        rbac_admin_service::set_role_permission_scopes_for_actor(&db, tenant_id, rid, tuples, Some(require_client_claims(ctx)?.sub))
-            .await
-            .map_err(KabiPayError::into_graphql)?;
-        Ok(true)
+        super::tenant_roles::access(ctx,rid,None,Some(tuples),expected_revision,reason).await
     }
 }

@@ -210,6 +210,7 @@ pub async fn save<C: ConnectionTrait>(
             let original = validate_opening(&previous)?;
             balance.is_some_and(|balance| {
                 balance.entitled_days == original.grant
+                    && balance.encashed_days == Decimal::ZERO
                     && balance.carried_forward_days == original.carry
                     && balance.used_days == original.paid_used
                     && balance.balance_days == original.paid_remaining
@@ -275,6 +276,9 @@ pub async fn save<C: ConnectionTrait>(
                 "existing balance requires reviewed reconciliation".into(),
             ));
         }
+        if balance.as_ref().is_some_and(|row|row.encashed_days!=Decimal::ZERO){
+            return Err(KabiPayError::Conflict("recorded leave encashment requires a linked correction; imported opening cannot replace it".into()));
+        }
         let model = leave_balance::ActiveModel {
             id: Set(balance.as_ref().map(|r| r.id).unwrap_or_else(Uuid::new_v4)),
             tenant_id: Set(tenant),
@@ -290,6 +294,7 @@ pub async fn save<C: ConnectionTrait>(
                 .transpose()?
                 .unwrap_or_default()),
             carried_forward_days: Set(value.carry),
+            encashed_days: Set(Decimal::ZERO),
             balance_days: Set(value.paid_remaining),
             created_at: Set(balance.as_ref().map(|r| r.created_at).unwrap_or(now)),
             updated_at: Set(now),

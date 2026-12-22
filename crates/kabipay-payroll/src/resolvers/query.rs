@@ -126,18 +126,56 @@ pub struct PayrollQueryRoot;
 
 #[Object]
 impl PayrollQueryRoot {
+    async fn payroll_review_cycles(&self, ctx: &Context<'_>) -> Result<async_graphql::Json<serde_json::Value>> {
+        use sea_orm::{ConnectionTrait, DbBackend, Statement};
+        let tenant = require_tenant_id(ctx)?;
+        let claims = ctx.data::<ClientClaims>()?;
+        let permission = crate::services::payroll_approval::read_permission(claims, tenant).map_err(KabiPayError::into_graphql)?;
+        let db = tenant_db(ctx, tenant).await?;
+        crate::services::payroll_approval::require_current(&db, tenant, claims.sub, permission).await.map_err(KabiPayError::into_graphql)?;
+        let rows = db.query_all(Statement::from_sql_and_values(DbBackend::Postgres,
+            "SELECT jsonb_build_object('id',c.id,'name',c.name,'month',c.month,'year',c.year,'status',c.status,'paymentDate',c.payment_date,'revision',d.revision,'reviewStatus',COALESCE(r.status,'DRAFT')) AS row FROM payroll_cycle c LEFT JOIN payroll_draft_calculation d ON d.tenant_id=c.tenant_id AND d.cycle_id=c.id LEFT JOIN payroll_review_state r ON r.tenant_id=d.tenant_id AND r.cycle_id=d.cycle_id AND r.revision=d.revision WHERE c.tenant_id=$1 ORDER BY c.year DESC,c.month DESC,c.id DESC LIMIT 120",
+            [tenant.into()])).await.map_err(KabiPayError::from).map_err(KabiPayError::into_graphql)?;
+        let values = rows.into_iter().map(|r| r.try_get::<serde_json::Value>("", "row")).collect::<std::result::Result<Vec<_>, _>>().map_err(KabiPayError::from).map_err(KabiPayError::into_graphql)?;
+        Ok(async_graphql::Json(serde_json::json!(values)))
+    }
+    async fn payroll_review_policy(&self, ctx: &Context<'_>) -> Result<async_graphql::Json<crate::services::payroll_review_policy::ReviewPolicy>> {
+        let tenant = require_tenant_id(ctx)?;
+        let claims = ctx.data::<ClientClaims>()?;
+        let permission = if crate::services::payroll_approval::require_claims(claims, tenant, crate::services::payroll_approval::CONFIGURE).is_ok() { crate::services::payroll_approval::CONFIGURE } else { crate::services::payroll_approval::read_permission(claims, tenant).map_err(KabiPayError::into_graphql)? };
+        let db = tenant_db(ctx, tenant).await?;
+        crate::services::payroll_approval::require_current(&db, tenant, claims.sub, permission).await.map_err(KabiPayError::into_graphql)?;
+        crate::services::payroll_review_policy::load(&db, tenant).await.map(async_graphql::Json).map_err(KabiPayError::into_graphql)
+    }
+    async fn payroll_register_page(&self, ctx: &Context<'_>, cycle_id: ID, draft_revision: i32, offset: i32, limit: i32) -> Result<async_graphql::Json<crate::services::payroll_register::PayrollRegister>> {
+        let draft = self.payroll_draft(ctx, cycle_id).await?.ok_or_else(|| KabiPayError::Validation("calculate payroll before reviewing its muster".into()).into_graphql())?.0;
+        if draft.revision != draft_revision || offset < 0 || limit < 1 { return Err(KabiPayError::Conflict("payroll revision or page changed; reload".into()).into_graphql()); }
+        crate::services::payroll_register::project(&draft).and_then(|register| crate::services::payroll_register::page(register, offset as usize, limit as usize)).map(async_graphql::Json).map_err(KabiPayError::into_graphql)
+    }
+    async fn payroll_register_csv(&self, ctx: &Context<'_>, cycle_id: ID, draft_revision: i32, fingerprint: String) -> Result<String> {
+        let tenant = require_tenant_id(ctx)?;
+        let claims = ctx.data::<ClientClaims>()?;
+        crate::services::payroll_approval::require_claims(claims, tenant, crate::services::payroll_approval::EXPORT).map_err(KabiPayError::into_graphql)?;
+        let db = tenant_db(ctx, tenant).await?;
+        crate::services::payroll_approval::require_current(&db, tenant, claims.sub, crate::services::payroll_approval::EXPORT).await.map_err(KabiPayError::into_graphql)?;
+        let draft = crate::services::payroll_draft::find(&db, tenant, ctx.data::<kabipay_common::entitlements::Entitlements>()?, parse_uuid(&cycle_id, "cycleId")?).await.map_err(KabiPayError::into_graphql)?.ok_or_else(|| KabiPayError::Validation("calculate payroll before exporting its muster".into()).into_graphql())?;
+        if draft.revision != draft_revision || draft.fingerprint != fingerprint { return Err(KabiPayError::Conflict("payroll revision changed; reload before exporting".into()).into_graphql()); }
+        crate::services::payroll_register::project(&draft).and_then(|r| crate::services::payroll_register::csv(&r)).map_err(KabiPayError::into_graphql)
+    }
     async fn payroll_draft(
         &self,
         ctx: &Context<'_>,
         cycle_id: ID,
     ) -> Result<Option<async_graphql::Json<crate::services::payroll_draft::PayrollDraft>>> {
-        require_payroll_tenant_all_scope(ctx, PERM_PAYROLL_MANAGE)?;
         let tenant = require_tenant_id(ctx)?;
+        let claims = ctx.data::<ClientClaims>()?;
+        let permission = crate::services::payroll_approval::read_permission(claims, tenant).map_err(KabiPayError::into_graphql)?;
         let entitlements = ctx.data::<kabipay_common::entitlements::Entitlements>()?;
         entitlements
             .require_tenant(tenant)
             .map_err(KabiPayError::into_graphql)?;
         let db = tenant_db(ctx, tenant).await?;
+        crate::services::payroll_approval::require_current(&db, tenant, claims.sub, permission).await.map_err(KabiPayError::into_graphql)?;
         crate::services::payroll_draft::find(
             &db,
             tenant,
@@ -170,9 +208,11 @@ impl PayrollQueryRoot {
         month: i32,
     ) -> Result<async_graphql::Json<serde_json::Value>> {
         use sea_orm::TransactionTrait;
-        require_payroll_tenant_all_scope(ctx, PERM_PAYROLL_MANAGE)?;
         let tenant = require_tenant_id(ctx)?;
+        let claims = ctx.data::<ClientClaims>()?;
+        crate::services::payroll_approval::require_claims(claims, tenant, crate::services::payroll_approval::PREPARE).map_err(KabiPayError::into_graphql)?;
         let db = tenant_db(ctx, tenant).await?;
+        crate::services::payroll_approval::require_current(&db, tenant, claims.sub, crate::services::payroll_approval::PREPARE).await.map_err(KabiPayError::into_graphql)?;
         let transaction = db
             .begin()
             .await
@@ -231,9 +271,11 @@ impl PayrollQueryRoot {
         year: i32,
         month: i32,
     ) -> Result<Option<async_graphql::Json<serde_json::Value>>> {
-        require_payroll_tenant_all_scope(ctx, PERM_PAYROLL_MANAGE)?;
         let tenant = require_tenant_id(ctx)?;
+        let claims = ctx.data::<ClientClaims>()?;
+        crate::services::payroll_approval::require_claims(claims, tenant, crate::services::payroll_approval::PREPARE).map_err(KabiPayError::into_graphql)?;
         let db = tenant_db(ctx, tenant).await?;
+        crate::services::payroll_approval::require_current(&db, tenant, claims.sub, crate::services::payroll_approval::PREPARE).await.map_err(KabiPayError::into_graphql)?;
         let row = crate::services::payroll_period_input::find(
             &db,
             tenant,
@@ -304,9 +346,11 @@ impl PayrollQueryRoot {
         month: i32,
     ) -> Result<bool> {
         use kabipay_db_entities::tenant::d0012_payroll::payroll_cycle;
-        require_payroll_tenant_all_scope(ctx, PERM_PAYROLL_MANAGE)?;
         let tenant = require_tenant_id(ctx)?;
+        let claims = ctx.data::<ClientClaims>()?;
+        crate::services::payroll_approval::require_claims(claims, tenant, crate::services::payroll_approval::PREPARE).map_err(KabiPayError::into_graphql)?;
         let db = tenant_db(ctx, tenant).await?;
+        crate::services::payroll_approval::require_current(&db, tenant, claims.sub, crate::services::payroll_approval::PREPARE).await.map_err(KabiPayError::into_graphql)?;
         let cycle = payroll_cycle::Entity::find()
             .filter(payroll_cycle::Column::TenantId.eq(tenant))
             .filter(payroll_cycle::Column::Year.eq(year))
@@ -730,10 +774,8 @@ impl PayrollQueryRoot {
     ) -> Result<String> {
         let tenant_id = require_tenant_id(ctx)?;
         require_payroll_tenant_all_scope(ctx, PERM_PAYROLL_STATUTORY_EXPORT)?;
-        let db = tenant_db(ctx, tenant_id).await?;
-        payroll_service::payroll_bank_transfer_csv(&db, tenant_id, month, year)
-            .await
-            .map_err(KabiPayError::into_graphql)
+        let _ = (tenant_id, month, year);
+        Err(KabiPayError::Validation("Prepare and download a frozen bank payment batch from Bank CSV & Payments".into()).into_graphql())
     }
 
     /// **India — NEFT / bulk salary credit prep (CSV).** Multi-beneficiary style columns (IFSC, account,
@@ -746,10 +788,8 @@ impl PayrollQueryRoot {
     ) -> Result<String> {
         let tenant_id = require_tenant_id(ctx)?;
         require_payroll_tenant_all_scope(ctx, PERM_PAYROLL_STATUTORY_EXPORT)?;
-        let db = tenant_db(ctx, tenant_id).await?;
-        payroll_service::payroll_india_bulk_neft_credit_csv(&db, tenant_id, month, year)
-            .await
-            .map_err(KabiPayError::into_graphql)
+        let _ = (tenant_id, month, year);
+        Err(KabiPayError::Validation("Prepare and download a frozen bank payment batch from Bank CSV & Payments".into()).into_graphql())
     }
 
     /// **India FY — per-employee aggregated payslip totals (CSV).** Rolls up all payslips in cycles whose

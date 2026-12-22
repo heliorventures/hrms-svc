@@ -79,13 +79,23 @@ fn financial_error(error: LoanModuleError) -> KabiPayError {
     }
 }
 
-pub(crate) fn actor(claims: &ClientClaims, tenant: Uuid) -> KabiPayResult<LoanActorScope> {
-    let actor =
-        LoanActorScope::from_verified_claims(claims, tenant, LoanPermission::PayrollRecovery)
-            .map_err(financial_error)?;
-    if data_scope_from_claims(Some(claims), "payroll:manage")? != ScopeType::All {
+pub(crate) fn actor(
+    claims: &ClientClaims,
+    tenant: Uuid,
+    permission: LoanPermission,
+) -> KabiPayResult<LoanActorScope> {
+    if !matches!(
+        permission,
+        LoanPermission::PayrollPreparation | LoanPermission::PayrollRecovery
+    ) {
+        return Err(KabiPayError::Unauthorised);
+    }
+    let actor = LoanActorScope::from_verified_claims(claims, tenant, permission)
+        .map_err(financial_error)?;
+    if data_scope_from_claims(Some(claims), permission.wire())? != ScopeType::All {
         return Err(KabiPayError::Forbidden(
-            "Payroll finalization requires ALL scope".into(),
+            "Payroll loan preparation or generation requires its exact ALL-scoped capability"
+                .into(),
         ));
     }
     Ok(actor)
@@ -102,19 +112,71 @@ pub(crate) async fn lock(tx: &DatabaseTransaction, tenant: Uuid) -> KabiPayResul
         .map_err(financial_error)
 }
 
-pub async fn fingerprint(tx: &DatabaseTransaction, tenant: Uuid, entitlements: &kabipay_common::entitlements::Entitlements) -> KabiPayResult<String> {
+pub async fn fingerprint(
+    tx: &DatabaseTransaction,
+    tenant: Uuid,
+    entitlements: &kabipay_common::entitlements::Entitlements,
+    draft: &super::payroll_draft::PayrollDraft,
+) -> KabiPayResult<String> {
     let payroll = super::payroll_fingerprint::fingerprint(tx, tenant).await?;
     let loans = kabipay_loans::payroll_loan_state(tx, tenant, entitlements)
         .await
         .map_err(financial_error)?;
-    kabipay_loans::command_hash(&("payroll-with-loans-v1", payroll, loans.fingerprint))
-        .map_err(financial_error)
+    let cycle = super::payroll_draft::cycle(tx, tenant, draft.cycle_id).await?;
+    let payables = payable_fingerprint(tx, tenant, &cycle, &draft.employees).await?;
+    kabipay_loans::command_hash(&(
+        "payroll-with-loans-payables-v3",
+        payroll,
+        loans.fingerprint,
+        payables,
+    ))
+    .map_err(financial_error)
 }
 
-pub async fn fingerprint_with_actor(tx:&DatabaseTransaction,tenant:Uuid,actor:&LoanActorScope)->KabiPayResult<String> {
- let payroll=super::payroll_fingerprint::fingerprint(tx,tenant).await?;
- let loans=kabipay_loans::payroll_loan_state_with_actor(tx,actor).await.map_err(financial_error)?;
- kabipay_loans::command_hash(&("payroll-with-loans-v1",payroll,loans.fingerprint)).map_err(financial_error)
+pub async fn fingerprint_with_actor(
+    tx: &DatabaseTransaction,
+    tenant: Uuid,
+    actor: &LoanActorScope,
+    cycle: &payroll_cycle::Model,
+    employees: &[super::payroll_draft::DraftEmployee],
+) -> KabiPayResult<String> {
+    let payroll = super::payroll_fingerprint::fingerprint(tx, tenant).await?;
+    let loans = kabipay_loans::payroll_loan_state_with_actor(tx, actor)
+        .await
+        .map_err(financial_error)?;
+    let payables = payable_fingerprint(tx, tenant, cycle, employees).await?;
+    kabipay_loans::command_hash(&(
+        "payroll-with-loans-payables-v3",
+        payroll,
+        loans.fingerprint,
+        payables,
+    ))
+    .map_err(financial_error)
+}
+
+async fn payable_fingerprint(
+    tx: &DatabaseTransaction,
+    tenant: Uuid,
+    cycle: &payroll_cycle::Model,
+    employees: &[super::payroll_draft::DraftEmployee],
+) -> KabiPayResult<String> {
+    let (_, period_end) =
+        kabipay_tax::domain::tax_year::month_bounds(cycle.year, cycle.month as u32)?;
+    let employee_ids = employees.iter().map(|e| e.employee_id).collect::<Vec<_>>();
+    let payment_date = cycle
+        .payment_date
+        .ok_or_else(|| KabiPayError::Validation("set the explicit salary payment date".into()))?;
+    kabipay_payables::fingerprint::payroll(
+        tx,
+        tenant,
+        &kabipay_payables::fingerprint::PayrollScope {
+            cycle_id: cycle.id,
+            employee_ids: &employee_ids,
+            period_end,
+            payment_date,
+        },
+    )
+    .await
 }
 
 pub async fn prepare_with_actor(
@@ -152,12 +214,26 @@ pub async fn prepare_with_actor(
         return Err(KabiPayError::Validation("Current payroll and payslip currency is INR; a different loan or company currency cannot be recovered through this payroll engine".into()));
     }
     let prior=tx.query_one(Statement::from_sql_and_values(DbBackend::Postgres,
-        "SELECT COALESCE(SUM(COALESCE((s.statement->>'remaining_payable')::numeric,p.net_salary)+COALESCE(e.recovery_total,0)),0)::text AS eligible FROM payslip p JOIN payroll_cycle c ON c.tenant_id=p.tenant_id AND c.id=p.payroll_cycle_id LEFT JOIN payslip_statement s ON s.tenant_id=p.tenant_id AND s.payslip_id=p.id LEFT JOIN payslip_loan_snapshot e ON e.tenant_id=p.tenant_id AND e.payslip_id=p.id WHERE p.tenant_id=$1 AND p.employee_id=$2 AND c.year=$3 AND c.month=$4 AND c.status='PROCESSED' AND c.id<>$5",
+        "SELECT COALESCE(SUM(COALESCE((s.statement->>'remaining_payable')::numeric,p.net_salary)-COALESCE((s.statement->'payables'->>'reimbursement_minor')::numeric,0)/100+COALESCE(e.recovery_total,0)),0)::text AS eligible FROM payslip p JOIN payroll_cycle c ON c.tenant_id=p.tenant_id AND c.id=p.payroll_cycle_id LEFT JOIN payslip_statement s ON s.tenant_id=p.tenant_id AND s.payslip_id=p.id LEFT JOIN payslip_loan_snapshot e ON e.tenant_id=p.tenant_id AND e.payslip_id=p.id WHERE p.tenant_id=$1 AND p.employee_id=$2 AND c.year=$3 AND c.month=$4 AND c.status='PROCESSED' AND c.id<>$5",
         [cycle.tenant_id.into(),employee.into(),cycle.year.into(),cycle.month.into(),cycle.id.into()])).await?.ok_or_else(||KabiPayError::Internal("Prior salary capacity is unavailable".into()))?;
     let prior = Decimal::from_str_exact(&prior.try_get::<String>("", "eligible")?)
         .map_err(|_| KabiPayError::Validation("Prior salary capacity is invalid".into()))?;
-    let available = prepared.calculation.remaining_payable;
-    let eligible = available.checked_add(prior).ok_or_else(|| {
+    let salary_capacity = super::employee_liability::salary_capacity(
+        &prepared.calculation,
+        prepared.payables.as_ref(),
+    )?
+    .min(prepared.calculation.net_earned);
+    let protected = kabipay_payables::amount(
+        prepared
+            .payables
+            .as_ref()
+            .map_or(0, |s| s.protected_salary_minor),
+    );
+    let available = (salary_capacity - protected).max(Decimal::ZERO);
+    if let Some(snapshot) = prepared.payables.as_mut() {
+        snapshot.lwp_recovery_before_loans_minor = snapshot.lwp_recovery_minor;
+    }
+    let eligible = salary_capacity.checked_add(prior).ok_or_else(|| {
         KabiPayError::Validation("Salary capacity is outside the supported range".into())
     })?;
     let input = RecoveryInput {
@@ -176,6 +252,7 @@ pub async fn prepare_with_actor(
         .map_err(financial_error)?;
     apply_recovery(&mut prepared.calculation, quote.total())?;
     prepared.loan_recovery = Some(ReviewedLoanRecovery { quote });
+    super::employee_liability::refresh(prepared)?;
     Ok(())
 }
 
@@ -203,13 +280,33 @@ pub(crate) fn validate_calculation(
                 "Loan review does not belong to this payroll draft".into(),
             ));
         }
-        let mut expected = super::payroll_rules::calculate_period(&prepared.input)?;
-        if expected.remaining_payable != input.available_net {
+        let mut expected = super::payroll_rules::calculate_reviewed_period(&prepared.input)?;
+        let mut before_loans = prepared.payables.clone();
+        if let Some(snapshot) = before_loans.as_mut() {
+            snapshot.lwp_recovery_minor = snapshot.lwp_recovery_before_loans_minor;
+        }
+        let protected = kabipay_payables::amount(
+            before_loans
+                .as_ref()
+                .map_or(0, |s| s.protected_salary_minor),
+        );
+        if (super::employee_liability::salary_capacity(&expected, before_loans.as_ref())?
+            .min(expected.net_earned)
+            - protected)
+            .max(Decimal::ZERO)
+            != input.available_net
+        {
             return Err(KabiPayError::Validation(
                 "Reviewed salary capacity changed".into(),
             ));
         }
+        if let Some(snapshot) = &before_loans {
+            super::employee_liability::apply_cash(&mut expected, snapshot)?;
+        }
         apply_recovery(&mut expected, reviewed.quote.total())?;
+        if let Some(payables) = &prepared.payables {
+            super::employee_liability::apply_cash(&mut expected, payables)?;
+        }
         let expected = serde_json::to_value(expected)
             .map_err(|_| KabiPayError::Internal("Payroll evidence serialization failed".into()))?;
         let actual = serde_json::to_value(&prepared.calculation)
@@ -325,9 +422,28 @@ pub fn apply_recovery(value: &mut CalculatedPeriod, recovery: Decimal) -> KabiPa
     Ok(())
 }
 
-pub async fn prepare(tx:&DatabaseTransaction,claims:&ClientClaims,entitlements:&kabipay_common::entitlements::Entitlements,cycle:&payroll_cycle::Model,revision:i32,employee:Uuid,prepared:&mut PreparedEmployeePayroll)->KabiPayResult<()> {
- let actor=actor(claims,cycle.tenant_id)?.with_tenant_entitlements(entitlements.clone()).map_err(financial_error)?; prepare_with_actor(tx,&actor,cycle,revision,employee,prepared).await
+pub async fn prepare(
+    tx: &DatabaseTransaction,
+    claims: &ClientClaims,
+    entitlements: &kabipay_common::entitlements::Entitlements,
+    cycle: &payroll_cycle::Model,
+    revision: i32,
+    employee: Uuid,
+    prepared: &mut PreparedEmployeePayroll,
+) -> KabiPayResult<()> {
+    let actor = actor(claims, cycle.tenant_id, LoanPermission::PayrollPreparation)?
+        .with_tenant_entitlements(entitlements.clone())
+        .map_err(financial_error)?;
+    prepare_with_actor(tx, &actor, cycle, revision, employee, prepared).await
 }
-pub async fn post(tx:&DatabaseTransaction,claims:&ClientClaims,entitlements:&kabipay_common::entitlements::Entitlements,reviewed:&ReviewedLoanRecovery)->KabiPayResult<PayslipLoanSnapshot> {
- let actor=actor(claims,claims.tenant_id)?.with_tenant_entitlements(entitlements.clone()).map_err(financial_error)?; post_with_actor(tx,&actor,reviewed).await
+pub async fn post(
+    tx: &DatabaseTransaction,
+    claims: &ClientClaims,
+    entitlements: &kabipay_common::entitlements::Entitlements,
+    reviewed: &ReviewedLoanRecovery,
+) -> KabiPayResult<PayslipLoanSnapshot> {
+    let actor = actor(claims, claims.tenant_id, LoanPermission::PayrollRecovery)?
+        .with_tenant_entitlements(entitlements.clone())
+        .map_err(financial_error)?;
+    post_with_actor(tx, &actor, reviewed).await
 }

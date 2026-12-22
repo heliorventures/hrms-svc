@@ -45,6 +45,21 @@ pub struct PayrollMutationRoot;
 
 #[Object]
 impl PayrollMutationRoot {
+    async fn review_payroll_draft(&self, ctx: &Context<'_>, cycle_id: ID, draft_revision: i32, fingerprint: String, action: String, reason: String, acknowledgement: async_graphql::Json<crate::services::payroll_draft::FinalizeAcknowledgement>) -> Result<async_graphql::Json<crate::services::payroll_draft::PayrollDraft>> {
+        let tenant = require_tenant_id(ctx)?;
+        let claims = ctx.data::<ClientClaims>()?;
+        let permission = if action == "SUBMIT" { crate::services::payroll_approval::SUBMIT } else { crate::services::payroll_approval::APPROVE };
+        crate::services::payroll_approval::require_claims(claims, tenant, permission).map_err(KabiPayError::into_graphql)?;
+        let db = tenant_db(ctx, tenant).await?;
+        crate::services::payroll_approval::change(&db, tenant, claims, ctx.data::<kabipay_common::entitlements::Entitlements>()?, parse_uuid(&cycle_id, "cycleId")?, draft_revision, &fingerprint, &action, &reason, acknowledgement.0).await.map(async_graphql::Json).map_err(KabiPayError::into_graphql)
+    }
+    async fn save_payroll_review_policy(&self, ctx: &Context<'_>, allow_single_operator: bool, expected_revision: i32, reason: String) -> Result<async_graphql::Json<crate::services::payroll_review_policy::ReviewPolicy>> {
+        let tenant = require_tenant_id(ctx)?;
+        let claims = ctx.data::<ClientClaims>()?;
+        crate::services::payroll_approval::require_claims(claims, tenant, crate::services::payroll_approval::CONFIGURE).map_err(KabiPayError::into_graphql)?;
+        let db = tenant_db(ctx, tenant).await?;
+        crate::services::payroll_review_policy::save(&db, tenant, claims, expected_revision, allow_single_operator, &reason).await.map(async_graphql::Json).map_err(KabiPayError::into_graphql)
+    }
     async fn set_payroll_cycle_payment_date(
         &self,
         ctx: &Context<'_>,
@@ -52,7 +67,7 @@ impl PayrollMutationRoot {
         payment_date: chrono::NaiveDate,
         expected_revision: Option<i32>,
     ) -> Result<bool> {
-        require_payroll_manage_all(ctx)?;
+        crate::services::payroll_approval::require_claims(ctx.data::<ClientClaims>()?, require_tenant_id(ctx)?, crate::services::payroll_approval::PREPARE).map_err(KabiPayError::into_graphql)?;
         let tenant = require_tenant_id(ctx)?;
         let db = tenant_db(ctx, tenant).await?;
         crate::services::payroll_draft::set_payment_date(
@@ -74,7 +89,7 @@ impl PayrollMutationRoot {
         cycle_id: ID,
         expected_revision: Option<i32>,
     ) -> Result<async_graphql::Json<crate::services::payroll_draft::PayrollDraft>> {
-        require_payroll_manage_all(ctx)?;
+        crate::services::payroll_approval::require_claims(ctx.data::<ClientClaims>()?, require_tenant_id(ctx)?, crate::services::payroll_approval::PREPARE).map_err(KabiPayError::into_graphql)?;
         let tenant = require_tenant_id(ctx)?;
         let db = tenant_db(ctx, tenant).await?;
         crate::services::payroll_draft::calculate_payroll_cycle(
@@ -99,7 +114,7 @@ impl PayrollMutationRoot {
             crate::services::payroll_draft::FinalizeAcknowledgement,
         >,
     ) -> Result<async_graphql::Json<crate::services::payroll_finalize::PayrollFinalization>> {
-        require_payroll_manage_all(ctx)?;
+        crate::services::payroll_approval::require_claims(ctx.data::<ClientClaims>()?, require_tenant_id(ctx)?, crate::services::payroll_approval::GENERATE).map_err(KabiPayError::into_graphql)?;
         let tenant = require_tenant_id(ctx)?;
         let db = tenant_db(ctx, tenant).await?;
         crate::services::payroll_finalize::finalize_payroll_cycle(
@@ -155,19 +170,23 @@ impl PayrollMutationRoot {
         expected_revision: Option<i32>,
     ) -> Result<async_graphql::Json<serde_json::Value>> {
         use sea_orm::TransactionTrait;
-        let actor = require_payroll_manage_all(ctx)?;
         let tenant = require_tenant_id(ctx)?;
+        let claims = ctx.data::<ClientClaims>()?;
+        crate::services::payroll_approval::require_claims(claims, tenant, crate::services::payroll_approval::PREPARE).map_err(KabiPayError::into_graphql)?;
+        let actor = claims.sub;
         let db = tenant_db(ctx, tenant).await?;
         let employee = parse_uuid(&employee_id, "employeeId")?;
         let input: crate::services::payroll_rules::PeriodInput = serde_json::from_value(input.0)
             .map_err(|_| {
                 KabiPayError::Validation("invalid payroll period input".into()).into_graphql()
             })?;
+        crate::services::payroll_period_input::validate_correction_reason(&input).map_err(KabiPayError::into_graphql)?;
         let transaction = db
             .begin()
             .await
             .map_err(KabiPayError::from)
             .map_err(KabiPayError::into_graphql)?;
+        crate::services::payroll_approval::require_current(&transaction, tenant, actor, crate::services::payroll_approval::PREPARE).await.map_err(KabiPayError::into_graphql)?;
         let saved = crate::services::payroll_period_input::save(
             &transaction,
             tenant,
@@ -308,6 +327,30 @@ impl PayrollMutationRoot {
         Ok(PayrollArrearDto::from(m))
     }
 
+    async fn initialize_standard_salary_components(&self, ctx: &Context<'_>) -> Result<bool> {
+        require_payroll_manage_all(ctx)?;
+        let tenant = require_tenant_id(ctx)?;
+        let db = tenant_db(ctx, tenant).await?;
+        payroll_service::initialize_standard_components(&db, tenant)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
+        Ok(true)
+    }
+
+    async fn rename_salary_component(
+        &self,
+        ctx: &Context<'_>,
+        id: ID,
+        name: String,
+    ) -> Result<bool> {
+        require_payroll_manage_all(ctx)?;
+        let tenant = require_tenant_id(ctx)?;
+        let db = tenant_db(ctx, tenant).await?;
+        payroll_service::rename_salary_component(&db, tenant, parse_uuid(&id, "id")?, &name)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
+        Ok(true)
+    }
     async fn upsert_salary_component(
         &self,
         ctx: &Context<'_>,
@@ -468,8 +511,11 @@ impl PayrollMutationRoot {
         input: UpsertPayrollComplianceSettingInput,
     ) -> Result<PayrollComplianceSettingDto> {
         require_payroll_manage_all(ctx)?;
-        crate::services::payslip_template::resolve_payslip_template(None, input.payslip_template.as_deref())
-            .map_err(KabiPayError::into_graphql)?;
+        crate::services::payslip_template::resolve_payslip_template(
+            None,
+            input.payslip_template.as_deref(),
+        )
+        .map_err(KabiPayError::into_graphql)?;
         let tenant_id = require_tenant_id(ctx)?;
         let db = tenant_db(ctx, tenant_id).await?;
         let logo = input
@@ -594,12 +640,13 @@ mod tests {
         assert_eq!(
             code,
             Some(async_graphql::Value::from("INTERNAL_ERROR")),
-            "exact payroll:manage ALL authority did not reach the database boundary: {response:?}"
+            "exact required ALL authority did not reach the database boundary: {response:?}"
         );
     }
 
-    fn protected_mutations() -> [&'static str; 11] {
-        [
+    fn protected_mutations() -> Vec<(&'static str, &'static str)> {
+        use crate::services::payroll_approval::{PREPARE, GENERATE, SUBMIT, APPROVE, CONFIGURE};
+        let mut mutations = vec![
             r#"mutation { savePayrollUnpaidLeavePolicy(input: { enabled: false }) { enabled } }"#,
             r#"mutation { createPayrollArrear(input: { employeeId: "00000000-0000-0000-0000-000000000001", amount: "1" }) { id } }"#,
             r#"mutation { upsertSalaryComponent(input: { name: "Base", code: "BASIC", componentType: "EARNING", isTaxable: true, isFixed: true, isActive: true }) { id } }"#,
@@ -611,7 +658,21 @@ mod tests {
             r#"mutation { calculatePayrollCycle(cycleId: "00000000-0000-0000-0000-000000000003") }"#,
             r#"mutation { finalizePayrollCycle(cycleId: "00000000-0000-0000-0000-000000000003", draftRevision: 1, fingerprint: "reviewed", acknowledgement: {provisional_tax_employees: []}) }"#,
             r#"mutation { saveCompanyPayrollPolicy(input: {effective_from:"2026-10-01", lwp_divisor:31, origin:"HR_CONFIGURATION", reason:"Reviewed rules", pf_employee:{weights:{BASIC:"1"},rate:"0.12",rounding:"HALF_UP_2DP"},pf_employer:{weights:{BASIC:"1"},rate:"0.12",rounding:"HALF_UP_2DP"},esi_basis:{weights:{BASIC:"1"},rate:"0.0075",rounding:"CEIL_RUPEE"},esi_employer_rate:"0.0325",company_esi_covered:false,esi_mode:"CUSTOM_COMPONENTS",classifications:{},professional_tax:"200"}) }"#,
-        ]
+        ].into_iter().map(|mutation| {
+            let permission = if mutation.contains("calculatePayrollCycle(") { PREPARE }
+                else if mutation.contains("finalizePayrollCycle(") { GENERATE }
+                else { PERM_PAYROLL_MANAGE };
+            (permission, mutation)
+        }).collect::<Vec<_>>();
+        mutations.extend([
+            (PREPARE, r#"mutation { setPayrollCyclePaymentDate(cycleId:"00000000-0000-0000-0000-000000000003",paymentDate:"2026-12-17") }"#),
+            (PREPARE, r#"mutation { savePayrollPeriodInput(employeeId:"00000000-0000-0000-0000-000000000001",input:{}) }"#),
+            (SUBMIT, r#"mutation { reviewPayrollDraft(cycleId:"00000000-0000-0000-0000-000000000003",draftRevision:1,fingerprint:"source",action:"SUBMIT",reason:"Reviewed source",acknowledgement:{provisional_tax_employees:[]}) }"#),
+            (APPROVE, r#"mutation { reviewPayrollDraft(cycleId:"00000000-0000-0000-0000-000000000003",draftRevision:1,fingerprint:"source",action:"APPROVE",reason:"Reviewed source",acknowledgement:{provisional_tax_employees:[]}) }"#),
+            (APPROVE, r#"mutation { reviewPayrollDraft(cycleId:"00000000-0000-0000-0000-000000000003",draftRevision:1,fingerprint:"source",action:"REJECT",reason:"Correct source",acknowledgement:{provisional_tax_employees:[]}) }"#),
+            (CONFIGURE, r#"mutation { savePayrollReviewPolicy(allowSingleOperator:false,expectedRevision:0,reason:"Reviewed distinct checker policy") }"#),
+        ]);
+        mutations
     }
 
     #[test]
@@ -654,12 +715,12 @@ mod tests {
     #[tokio::test]
     async fn every_payroll_mutation_rejects_sibling_permission_before_database_access() {
         for sibling_permission in [PERM_PAYROLL_STATUTORY_EXPORT, PERM_COMPENSATION_MANAGE] {
-            for mutation in protected_mutations() {
+            for (permission, mutation) in protected_mutations() {
                 let response =
                     execute_mutation(claims(sibling_permission, Some("ALL")), mutation).await;
                 assert_permission_denied_before_db(
                     &response,
-                    &format!("{PERM_PAYROLL_MANAGE} permission required"),
+                    &format!("{permission} permission required"),
                 );
             }
         }
@@ -668,19 +729,19 @@ mod tests {
     #[tokio::test]
     async fn every_payroll_mutation_rejects_non_all_scope_before_database_access() {
         for denied_scope in [None, Some("SELF"), Some("TEAM"), Some("DEPARTMENT")] {
-            for mutation in protected_mutations() {
+            for (permission, mutation) in protected_mutations() {
                 let response =
-                    execute_mutation(claims(PERM_PAYROLL_MANAGE, denied_scope), mutation).await;
-                assert_permission_denied_before_db(&response, PERM_PAYROLL_MANAGE);
+                    execute_mutation(claims(permission, denied_scope), mutation).await;
+                assert_permission_denied_before_db(&response, permission);
             }
         }
     }
 
     #[tokio::test]
     async fn every_payroll_mutation_with_exact_all_scope_reaches_database_boundary() {
-        for mutation in protected_mutations() {
+        for (permission, mutation) in protected_mutations() {
             let response =
-                execute_mutation(claims(PERM_PAYROLL_MANAGE, Some("ALL")), mutation).await;
+                execute_mutation(claims(permission, Some("ALL")), mutation).await;
             assert_authorization_reached_db(&response);
         }
     }

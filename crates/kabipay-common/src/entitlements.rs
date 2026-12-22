@@ -77,6 +77,12 @@ impl Entitlements {
         self.modules.get(code).is_some_and(|module| self.allows_module(module, &mut HashSet::new()))
     }
 
+    /// Validate a catalogue permission against its actual owning module.
+    pub fn allows_module_id(&self, id: Uuid) -> bool {
+        self.modules.values().find(|module| module.id == id)
+            .is_some_and(|module| self.allows_module(module, &mut HashSet::new()))
+    }
+
     /// Only known, entitled event domains may expose payloads or be delivered.
     pub fn outbox_aggregates(&self) -> Vec<&'static str> {
         [("leave_request", "LEAVE"), ("expense", "EXPENSE"),

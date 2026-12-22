@@ -2,10 +2,10 @@
 use async_graphql::{Context, InputObject, Json, Object, Result, SimpleObject};
 use chrono::NaiveDate;
 use kabipay_common::{
+    KabiPayError,
     finance_contract::{ExitSubject, FinanceAction, ServiceCaller},
     finance_transport,
     subgraph::{require_client_claims, require_tenant_id, tenant_db},
-    KabiPayError,
 };
 use kabipay_loans::{LoanActorScope, LoanPermission, SaveExitReview};
 use sea_orm::TransactionTrait;
@@ -54,7 +54,9 @@ async fn subject(
                 .into_graphql(),
         );
     }
-    let entitlements = ctx.data::<kabipay_common::entitlements::Entitlements>()?.clone();
+    let entitlements = ctx
+        .data::<kabipay_common::entitlements::Entitlements>()?
+        .clone();
     let actor = LoanActorScope::from_verified_claims(claims, tenant, LoanPermission::ExitReview)
         .and_then(|actor| actor.with_tenant_entitlements(entitlements))
         .map_err(super::coordination::financial_error)

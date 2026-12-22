@@ -307,3 +307,11 @@ mod command_tests {
         );
     }
 }
+mod feedback_jobs;
+mod probation_release_jobs;
+#[cfg(test)]
+mod probation_release_postgres_tests;
+#[cfg(test)]
+mod probation_owned_fixture;
+#[cfg(test)]
+mod probation_joined_postgres_tests;

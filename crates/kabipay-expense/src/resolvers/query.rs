@@ -149,6 +149,39 @@ impl QueryRoot {
 
 #[Object]
 impl QueryRoot {
+    async fn expense_tax_workbench(&self,ctx:&Context<'_>,category_id:Option<ID>,review_state:Option<String>,after_date:Option<chrono::NaiveDate>,after_id:Option<ID>,limit:Option<i32>,basis_date:Option<chrono::NaiveDate>)->Result<async_graphql::Json<serde_json::Value>>{
+        use sea_orm::{ConnectionTrait,DbBackend,Statement,TransactionTrait};
+        let tenant=require_tenant_id(ctx)?;let claims=ctx.data::<ClientClaims>()?;
+        let review=kabipay_payables::PayableAuthority::local(claims,tenant,kabipay_payables::Action::ExpenseTaxReview).ok();
+        let configure=kabipay_payables::PayableAuthority::local(claims,tenant,kabipay_payables::Action::ExpenseTaxConfigure).ok();
+        let actor=review.as_ref().or(configure.as_ref()).ok_or_else(||KabiPayError::Unauthorised.into_graphql())?;
+        let db=tenant_db(ctx,tenant).await?;let tx=db.begin().await.map_err(KabiPayError::from)?;actor.revalidate(&tx).await.map_err(KabiPayError::into_graphql)?;
+        let categories=tx.query_all(Statement::from_sql_and_values(DbBackend::Postgres,"SELECT jsonb_build_object('id',c.id,'name',c.name,'policy',(SELECT to_jsonb(p) FROM expense_tax_policy p WHERE p.tenant_id=c.tenant_id AND p.category_id=c.id ORDER BY revision DESC LIMIT 1),'effective_policy',(SELECT to_jsonb(p) FROM expense_tax_policy p WHERE p.tenant_id=c.tenant_id AND p.category_id=c.id AND p.fiscal_year=(EXTRACT(YEAR FROM $2::date)::integer-CASE WHEN EXTRACT(MONTH FROM $2::date)<4 THEN 1 ELSE 0 END) AND p.effective_from<=$2::date AND (p.effective_until IS NULL OR p.effective_until>=$2::date) ORDER BY p.revision DESC LIMIT 1)) AS snapshot FROM expense_category c WHERE c.tenant_id=$1 AND NOT c.is_deleted ORDER BY c.name,c.id LIMIT 501",[tenant.into(),basis_date.into()])).await.map_err(KabiPayError::from)?;
+        if categories.len()>500{return Err(KabiPayError::Validation("tax category limit exceeded; complete policy review is required".into()).into_graphql());}
+        let categories=categories.into_iter().map(|r|r.try_get::<serde_json::Value>("","snapshot")).collect::<std::result::Result<Vec<_>,_>>().map_err(KabiPayError::from)?;
+        let category = category_id.as_ref().map(|id| parse_uuid(id, "categoryId")).transpose()?;
+        let after = after_id.as_ref().map(|id| parse_uuid(id, "afterId")).transpose()?;
+        if after_date.is_some() != after.is_some() {
+            return Err(KabiPayError::Validation("both cursor date and id are required".into()).into_graphql());
+        }
+        let review_state = review_state.unwrap_or_else(|| "ALL".into());
+        if !matches!(review_state.as_str(), "ALL" | "UNREVIEWED" | "REVIEWED") {
+            return Err(KabiPayError::Validation("invalid claim review filter".into()).into_graphql());
+        }
+        let limit = limit.unwrap_or(200);
+        if !(1..=200).contains(&limit) {
+            return Err(KabiPayError::Validation("claim page size must be between 1 and 200".into()).into_graphql());
+        }
+        let (claims, next_cursor) = if review.is_some() {
+            let mut rows=tx.query_all(Statement::from_sql_and_values(DbBackend::Postgres,"SELECT jsonb_build_object('id',e.id,'employee_id',e.employee_id,'category_id',e.expense_category_id,'title',e.title,'approved_amount',e.approved_amount::text,'expense_date',e.expense_date,'decision',d.snapshot) AS snapshot,e.expense_date,e.id FROM expense e LEFT JOIN LATERAL (SELECT to_jsonb(t) AS snapshot FROM expense_tax_decision t WHERE t.tenant_id=e.tenant_id AND t.expense_id=e.id ORDER BY t.revision DESC LIMIT 1) d ON true WHERE e.tenant_id=$1 AND NOT e.is_deleted AND e.status IN ('APPROVED','PARTIAL_APPROVED') AND e.approved_amount>0 AND e.payment_status<>'PAID' AND ($2::uuid IS NULL OR e.expense_category_id=$2) AND ($3='ALL' OR ($3='UNREVIEWED' AND d.snapshot IS NULL) OR ($3='REVIEWED' AND d.snapshot IS NOT NULL)) AND ($4::date IS NULL OR (e.expense_date,e.id)>($4::date,$5::uuid)) AND NOT EXISTS (SELECT 1 FROM employee_liability l CROSS JOIN LATERAL hrms_payable_balance_v1(l.tenant_id,l.employee_id,l.id) b WHERE l.tenant_id=e.tenant_id AND l.source_kind='EXPENSE_ACTUAL' AND l.source_id=e.id AND b.outstanding_minor<=0) ORDER BY e.expense_date,e.id LIMIT $6",[tenant.into(),category.into(),review_state.into(),after_date.into(),after.into(),(limit as i64 + 1).into()])).await.map_err(KabiPayError::from)?;
+            let more = rows.len() > limit as usize;
+            if more { rows.pop(); }
+            let cursor = if more { let row=rows.last().ok_or_else(|| KabiPayError::Internal("claim page cursor unavailable".into()).into_graphql())?; Some(serde_json::json!({"date":row.try_get::<chrono::NaiveDate>("","expense_date").map_err(KabiPayError::from)?,"id":row.try_get::<Uuid>("","id").map_err(KabiPayError::from)?})) } else { None };
+            let claims=rows.into_iter().map(|r|r.try_get::<serde_json::Value>("","snapshot")).collect::<std::result::Result<Vec<_>,_>>().map_err(KabiPayError::from)?;
+            (claims,cursor)
+        } else { (Vec::new(),None) };
+        tx.commit().await.map_err(KabiPayError::from)?;Ok(async_graphql::Json(serde_json::json!({"categories":categories,"claims":claims,"next_cursor":next_cursor,"basis_date":basis_date})))
+    }
     async fn expense_attachment(&self, ctx: &Context<'_>, expense_id: ID) -> Result<Option<crate::services::request_attachment_service::RequestAttachment>> {
         let scope = expense_list_scope(ctx)?;
         self.request_attachment(ctx, expense_id, scope, crate::services::request_attachment_service::RequestKind::Expense).await

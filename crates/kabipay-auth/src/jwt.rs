@@ -11,10 +11,7 @@ use chrono::{Duration, Utc};
 use kabipay_common::{
     context::{ClientClaims, OperatorClaims, CLIENT_JWT_ISSUER, OPERATOR_JWT_ISSUER},
     error::KabiPayResult,
-    jwt::{
-        decode_operator_jwt, encode_operator_jwt,
-        jwt_secret_from_env,
-    },
+    jwt::{decode_operator_jwt, encode_operator_jwt, jwt_secret_from_env},
 };
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -97,11 +94,46 @@ impl JwtConfig {
         resource_scopes: HashMap<String, String>,
     ) -> KabiPayResult<String> {
         let now = Utc::now();
+        let expires_at = now + Duration::seconds(self.client_access_ttl_secs.clamp(1, 3_600));
+        self.issue_client_access_until(
+            user_id,
+            tenant_id,
+            email,
+            employee_id,
+            must_change_password,
+            roles,
+            permissions,
+            permission_scopes,
+            resource_scopes,
+            now,
+            expires_at,
+        )
+    }
+
+    /// Issue a short access JWT capped by an already-validated session boundary.
+    pub fn issue_client_access_until(
+        &self,
+        user_id: Uuid,
+        tenant_id: Uuid,
+        email: &str,
+        employee_id: Option<Uuid>,
+        must_change_password: bool,
+        roles: Vec<String>,
+        permissions: Vec<String>,
+        permission_scopes: HashMap<String, String>,
+        resource_scopes: HashMap<String, String>,
+        now: chrono::DateTime<Utc>,
+        expires_at: chrono::DateTime<Utc>,
+    ) -> KabiPayResult<String> {
+        let expires_at = expires_at.min(now + Duration::seconds(3_600));
+        if expires_at.timestamp() <= now.timestamp() {
+            return Err(kabipay_common::KabiPayError::Unauthorised);
+        }
         let claims = ClientClaims {
             sub: user_id,
             iss: ISSUER_CLIENT.into(),
             email: email.into(),
-            exp: (now + Duration::seconds(self.client_access_ttl_secs)).timestamp(),
+            exp: expires_at.timestamp(),
             iat: now.timestamp(),
             tenant_id,
             employee_id,
@@ -185,5 +217,29 @@ mod tests {
         assert_eq!(claims.sub, user);
         assert_eq!(claims.tenant_id, tenant);
         assert_eq!(claims.iss, ISSUER_CLIENT);
+    }
+
+    #[test]
+    fn client_configuration_cannot_create_a_five_day_access_token() {
+        let mut cfg = test_cfg();
+        cfg.client_access_ttl_secs = 432_000;
+        let token = cfg
+            .issue_client_access(
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                "person@example.test",
+                None,
+                false,
+                vec![],
+                vec![],
+                HashMap::new(),
+                HashMap::new(),
+            )
+            .expect("client token");
+        let claims = decode_client_jwt(&token, &cfg.secret).expect("valid client token");
+        assert!(
+            claims.exp - claims.iat <= 3_600,
+            "client access must remain short"
+        );
     }
 }

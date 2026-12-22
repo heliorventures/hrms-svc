@@ -80,7 +80,7 @@ pub(crate) async fn persist_reviewed<C: ConnectionTrait + Send + Sync>(
     }
     .insert(db)
     .await?;
-    for (code, value) in &calculation.components {
+    for (code, value) in super::canonical_components::earnings(calculation)? {
         let component = salary_component::Entity::find()
             .filter(salary_component::Column::TenantId.eq(tenant))
             .filter(salary_component::Column::Code.eq(code))
@@ -102,7 +102,7 @@ pub(crate) async fn persist_reviewed<C: ConnectionTrait + Send + Sync>(
             tenant_id: Set(tenant),
             payslip_id: Set(id),
             salary_component_id: Set(component.id),
-            amount: Set(amount(Some(value), "earned component")?),
+            amount: Set(value),
             component_type: Set(Some("EARNING".into())),
             created_at: Set(now),
             updated_at: Set(now),
@@ -113,6 +113,9 @@ pub(crate) async fn persist_reviewed<C: ConnectionTrait + Send + Sync>(
     let mut statement = serde_json::to_value(&calculation)
         .map_err(|_| KabiPayError::Internal("statement serialization failed".into()))?;
     statement["dated_lwp"] = dated_lwp;
+    statement["canonical_components_persisted"] = serde_json::json!(true);
+    statement["payables"] = serde_json::to_value(&prepared.payables)
+        .map_err(|_| KabiPayError::Internal("payables statement serialization failed".into()))?;
     statement["arrears"] = serde_json::to_value(&prepared.arrears)
         .map_err(|_| KabiPayError::Internal("arrear statement serialization failed".into()))?;
     statement["tax_projection"] = serde_json::to_value(&prepared.tax_projection)

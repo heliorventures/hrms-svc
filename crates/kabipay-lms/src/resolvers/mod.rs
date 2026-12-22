@@ -1,7 +1,12 @@
-﻿pub mod query;
+pub mod query;
 pub mod types;
 
-pub use query::QueryRoot;
-
 pub mod mutation;
-pub use mutation::MutationRoot;
+
+#[derive(async_graphql::MergedObject, Default)]
+pub struct QueryRoot(query::QueryRoot, crate::training::api::TrainingQueryRoot);
+#[derive(async_graphql::MergedObject, Default)]
+pub struct MutationRoot(
+    mutation::MutationRoot,
+    crate::training::api::TrainingMutationRoot,
+);

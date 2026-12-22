@@ -6,7 +6,8 @@ use kabipay_common::{
 use sea_orm::DatabaseTransaction;
 use uuid::Uuid;
 
-pub(crate) async fn entitled(_tx: &DatabaseTransaction, actor: &LoanActorScope) -> LoanResult<()> {
+pub(crate) async fn entitled(tx: &DatabaseTransaction, actor: &LoanActorScope) -> LoanResult<()> {
+    actor.revalidate_organization(tx).await?;
     actor.entitlements()?.require("LOANS")?;
     Ok(())
 }

@@ -15,4 +15,7 @@ pub mod organization_job_worker;
 #[cfg(test)]
 mod metadata_test_support;
 
+#[cfg(test)]
+mod salary_correction_contract_tests;
+
 mod email_emit;

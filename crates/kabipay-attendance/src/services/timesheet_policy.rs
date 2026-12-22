@@ -6,7 +6,7 @@ use kabipay_db_entities::tenant::d0010_time_shift_roster::{
     timesheet_entry, timesheet_week_batch,
 };
 use rust_decimal::Decimal;
-use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter};
+use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -56,7 +56,7 @@ pub fn earliest_editable_week_start(policy: &hrms_master_service::TimesheetLockP
 }
 
 pub async fn assert_work_date_allowed_for_entry(
-    db: &DatabaseConnection,
+    db: &impl ConnectionTrait,
     tenant_id: Uuid,
     work_date: NaiveDate,
 ) -> KabiPayResult<()> {
@@ -73,7 +73,7 @@ pub async fn assert_work_date_allowed_for_entry(
 }
 
 pub async fn assert_week_has_no_active_submission(
-    db: &DatabaseConnection,
+    db: &impl ConnectionTrait,
     tenant_id: Uuid,
     employee_id: Uuid,
     work_date: NaiveDate,
@@ -101,7 +101,7 @@ pub async fn assert_week_has_no_active_submission(
 }
 
 pub async fn assert_week_hours_with_entry_change(
-    db: &DatabaseConnection,
+    db: &impl ConnectionTrait,
     tenant_id: Uuid,
     employee_id: Uuid,
     work_date: NaiveDate,
@@ -138,7 +138,7 @@ pub async fn assert_week_hours_with_entry_change(
 }
 
 pub async fn assert_day_hours_with_entry_change(
-    db: &DatabaseConnection,
+    db: &impl ConnectionTrait,
     tenant_id: Uuid,
     employee_id: Uuid,
     work_date: NaiveDate,
@@ -173,7 +173,7 @@ pub async fn assert_day_hours_with_entry_change(
 }
 
 pub async fn assert_week_hours_for_submission(
-    db: &DatabaseConnection,
+    db: &impl ConnectionTrait,
     tenant_id: Uuid,
     employee_id: Uuid,
     week_start: NaiveDate,
@@ -236,7 +236,7 @@ mod tests {
 }
 
 pub async fn assert_entry_mut_allowed(
-    db: &DatabaseConnection,
+    db: &impl ConnectionTrait,
     tenant_id: Uuid,
     row: &timesheet_entry::Model,
 ) -> KabiPayResult<()> {

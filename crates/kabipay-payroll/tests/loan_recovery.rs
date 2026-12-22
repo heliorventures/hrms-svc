@@ -121,12 +121,29 @@ async fn financial_reconciliation_holds_orphan_recovery_and_clears_only_after_so
     let claims = f.claims(f.manager, "ALL", LoanPermission::PayrollRecovery);
     let tx = f.db.begin().await.unwrap();
     let mut value = prepared(&f);
-    loan_recovery::prepare(&tx, &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), &cycle, 1, f.employee, &mut value)
-        .await
-        .unwrap();
-    let snapshot = loan_recovery::post(&tx, &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), value.loan_recovery.as_ref().unwrap())
-        .await
-        .unwrap();
+    loan_recovery::prepare(
+        &tx,
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
+        &cycle,
+        1,
+        f.employee,
+        &mut value,
+    )
+    .await
+    .unwrap();
+    let snapshot = loan_recovery::post(
+        &tx,
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
+        value.loan_recovery.as_ref().unwrap(),
+    )
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
     let tx = f.db.begin().await.unwrap();
     let report = kabipay_payroll::services::loan_reconciliation::reconcile_account(
@@ -167,11 +184,19 @@ async fn financial_reconciliation_holds_orphan_recovery_and_clears_only_after_so
     tx.rollback().await.unwrap();
     let tx = f.db.begin().await.unwrap();
     let mut next = prepared(&f);
-    assert!(
-        loan_recovery::prepare(&tx, &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), &cycle, 2, f.employee, &mut next)
+    assert!(loan_recovery::prepare(
+        &tx,
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
             .await
-            .is_err()
-    );
+            .unwrap(),
+        &cycle,
+        2,
+        f.employee,
+        &mut next
+    )
+    .await
+    .is_err());
     tx.rollback().await.unwrap();
     let slip = Uuid::new_v4();
     fixture::sql(&f.db,"INSERT INTO payslip(id,tenant_id,employee_id,payroll_cycle_id,net_salary,status) VALUES($1,$2,$3,$4,9500,'GENERATED')",vec![slip.into(),f.tenant.into(),f.employee.into(),cycle.id.into()]).await;
@@ -234,6 +259,22 @@ async fn financial_reconciliation_holds_orphan_recovery_and_clears_only_after_so
     );
     tx.commit().await.unwrap();
     let tx = f.db.begin().await.unwrap();
+    let mut recovered = prepared(&f);
+    loan_recovery::prepare(
+        &tx,
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
+        &cycle,
+        2,
+        f.employee,
+        &mut recovered,
+    )
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    let tx = f.db.begin().await.unwrap();
     assert!(tx
         .execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
@@ -266,12 +307,29 @@ async fn financial_reconciliation_detects_issued_allocation_without_a_loan_posti
     let claims = f.claims(f.manager, "ALL", LoanPermission::PayrollRecovery);
     let tx = f.db.begin().await.unwrap();
     let mut value = prepared(&f);
-    loan_recovery::prepare(&tx, &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), &cycle, 1, f.employee, &mut value)
-        .await
-        .unwrap();
-    let snapshot = loan_recovery::post(&tx, &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), value.loan_recovery.as_ref().unwrap())
-        .await
-        .unwrap();
+    loan_recovery::prepare(
+        &tx,
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
+        &cycle,
+        1,
+        f.employee,
+        &mut value,
+    )
+    .await
+    .unwrap();
+    let snapshot = loan_recovery::post(
+        &tx,
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
+        value.loan_recovery.as_ref().unwrap(),
+    )
+    .await
+    .unwrap();
     tx.rollback().await.unwrap();
     // Simulate missing Loan-side evidence without deleting an immutable production row.
     let slip = Uuid::new_v4();
@@ -337,9 +395,19 @@ async fn payroll_quote_is_read_only_and_payment_changes_require_new_review() {
     let claims = f.claims(f.manager, "ALL", LoanPermission::PayrollRecovery);
     let tx = f.db.begin().await.unwrap();
     let mut value = prepared(&f);
-    loan_recovery::prepare(&tx, &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), &cycle, 1, f.employee, &mut value)
-        .await
-        .unwrap();
+    loan_recovery::prepare(
+        &tx,
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
+        &cycle,
+        1,
+        f.employee,
+        &mut value,
+    )
+    .await
+    .unwrap();
     assert_eq!(value.calculation.loan_recovery, Decimal::from(500));
     let reviewed = value.loan_recovery.unwrap();
     tx.commit().await.unwrap();
@@ -360,17 +428,43 @@ async fn payroll_quote_is_read_only_and_payment_changes_require_new_review() {
     .await
     .unwrap();
     let tx = f.db.begin().await.unwrap();
-    assert!(loan_recovery::post(&tx, &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), &reviewed).await.is_err());
+    assert!(loan_recovery::post(
+        &tx,
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
+        &reviewed
+    )
+    .await
+    .is_err());
     tx.rollback().await.unwrap();
     let tx = f.db.begin().await.unwrap();
     let mut current = prepared(&f);
-    loan_recovery::prepare(&tx, &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), &cycle, 2, f.employee, &mut current)
-        .await
-        .unwrap();
+    loan_recovery::prepare(
+        &tx,
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
+        &cycle,
+        2,
+        f.employee,
+        &mut current,
+    )
+    .await
+    .unwrap();
     assert_eq!(current.calculation.loan_recovery, Decimal::from(100));
-    let snapshot = loan_recovery::post(&tx, &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), current.loan_recovery.as_ref().unwrap())
-        .await
-        .unwrap();
+    let snapshot = loan_recovery::post(
+        &tx,
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
+        current.loan_recovery.as_ref().unwrap(),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         snapshot.lines[0]
             .principal_after
@@ -390,22 +484,51 @@ async fn payroll_quote_is_read_only_and_payment_changes_require_new_review() {
 async fn no_loan_review_is_invalidated_by_new_loan_and_missing_payment_date_blocks() {
     let f = fixture::Fixture::new(100000).await;
     let mut cycle = cycle(&f).await;
+    let reviewed = serde_json::from_value(serde_json::json!({
+        "cycle_id":cycle.id,"revision":1,"fingerprint":"","employees":[],"can_finalize":false
+    })).unwrap();
     let claims = f.claims(f.manager, "ALL", LoanPermission::PayrollRecovery);
     let tx = f.db.begin().await.unwrap();
-    let before = loan_recovery::fingerprint(&tx, f.tenant, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap()).await.unwrap();
+    let before = loan_recovery::fingerprint(
+        &tx,
+        f.tenant,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
+        &reviewed,
+    )
+    .await
+    .unwrap();
     let mut value = prepared(&f);
     cycle.payment_date = None;
-    assert!(
-        loan_recovery::prepare(&tx, &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), &cycle, 1, f.employee, &mut value)
+    assert!(loan_recovery::prepare(
+        &tx,
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
             .await
-            .is_err()
-    );
+            .unwrap(),
+        &cycle,
+        1,
+        f.employee,
+        &mut value
+    )
+    .await
+    .is_err());
     tx.rollback().await.unwrap();
     funded(&f).await;
     let tx = f.db.begin().await.unwrap();
     assert_ne!(
         before,
-        loan_recovery::fingerprint(&tx, f.tenant, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap()).await.unwrap()
+        loan_recovery::fingerprint(
+            &tx,
+            f.tenant,
+            &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+                .await
+                .unwrap(),
+            &reviewed,
+        )
+        .await
+        .unwrap()
     );
     tx.rollback().await.unwrap();
 }
@@ -545,6 +668,7 @@ async fn fnf_input(
             source(SourceKind::Bonus, Decimal::ZERO),
         ],
         legacy_review: None,
+        authoritative: None,
         loan_decision: ExitFinancialDecision {
             reason: "fixture recover eligible payout and continue residual debt".into(),
             loans: vec![ExitLoanDecision {
@@ -571,9 +695,20 @@ async fn fnf_recovers_twelve_thousand_with_zero_cash_and_eight_thousand_debt_rem
     let mut f = fixture::Fixture::new(100000).await;
     let (loan, subject, input) = fnf_input(&mut f).await;
     let claims = f.claims(f.manager, "ALL", LoanPermission::FnfRecovery);
-    let review = draft::save(&f.db, f.tenant, &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), &subject, &input, None, None)
-        .await
-        .unwrap();
+    let review = draft::save(
+        &f.db,
+        f.tenant,
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
+        &subject,
+        &input,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
     assert_eq!(review.snapshot.loan_recovered, 12000.into());
     assert_eq!(review.snapshot.employee_payout, Decimal::ZERO);
     assert_eq!(review.snapshot.residual_loan_receivable, 8000.into());
@@ -581,7 +716,10 @@ async fn fnf_recovers_twelve_thousand_with_zero_cash_and_eight_thousand_debt_rem
     let issued = finalize::finalize(
         &f.db,
         f.tenant,
-        &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(),
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
         &subject,
         review.revision,
         &review.fingerprint,
@@ -594,7 +732,10 @@ async fn fnf_recovers_twelve_thousand_with_zero_cash_and_eight_thousand_debt_rem
         finalize::finalize(
             &f.db,
             f.tenant,
-            &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(),
+            &claims,
+            &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+                .await
+                .unwrap(),
             &subject,
             review.revision,
             &review.fingerprint,
@@ -638,9 +779,20 @@ async fn fnf_rejects_stale_repayment_and_rolls_back_a_failed_evidence_seal() {
     let mut f = fixture::Fixture::new(100000).await;
     let (loan, subject, input) = fnf_input(&mut f).await;
     let claims = f.claims(f.manager, "ALL", LoanPermission::FnfRecovery);
-    let review = draft::save(&f.db, f.tenant, &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), &subject, &input, None, None)
-        .await
-        .unwrap();
+    let review = draft::save(
+        &f.db,
+        f.tenant,
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
+        &subject,
+        &input,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
     f.apply(
         f.manager,
         "ALL",
@@ -656,7 +808,10 @@ async fn fnf_rejects_stale_repayment_and_rolls_back_a_failed_evidence_seal() {
     assert!(finalize::finalize(
         &f.db,
         f.tenant,
-        &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(),
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
         &subject,
         review.revision,
         &review.fingerprint,
@@ -667,7 +822,10 @@ async fn fnf_rejects_stale_repayment_and_rolls_back_a_failed_evidence_seal() {
     let review = draft::save(
         &f.db,
         f.tenant,
-        &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(),
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
         &subject,
         &input,
         Some(review.revision),
@@ -680,7 +838,10 @@ async fn fnf_rejects_stale_repayment_and_rolls_back_a_failed_evidence_seal() {
     assert!(finalize::finalize(
         &f.db,
         f.tenant,
-        &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(),
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
         &subject,
         review.revision,
         &review.fingerprint,
@@ -710,7 +871,10 @@ async fn fnf_rejects_stale_repayment_and_rolls_back_a_failed_evidence_seal() {
     let issued = finalize::finalize(
         &f.db,
         f.tenant,
-        &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(),
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
         &subject,
         review.revision,
         &review.fingerprint,
@@ -735,7 +899,13 @@ async fn hr_no_loan_review_works_without_loans_but_never_hides_existing_exposure
     let claims = f.claims(f.manager, "ALL", LoanPermission::FnfRecovery);
     let actor =
         LoanActorScope::from_verified_claims(&claims, f.tenant, LoanPermission::FnfRecovery)
-            .unwrap().with_tenant_entitlements(kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap()).unwrap();
+            .unwrap()
+            .with_tenant_entitlements(
+                kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+                    .await
+                    .unwrap(),
+            )
+            .unwrap();
     let tx = f.db.begin().await.unwrap();
     let exposure = preview_exit_exposure(&tx, &actor, f.employee, f.today)
         .await
@@ -798,7 +968,13 @@ async fn exit_authorization_is_idempotent_and_releases_only_for_terminal_hr_stat
     let claims = f.claims(f.manager, "ALL", LoanPermission::ExitReview);
     let reviewer =
         LoanActorScope::from_verified_claims(&claims, f.tenant, LoanPermission::ExitReview)
-            .unwrap().with_tenant_entitlements(kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap()).unwrap();
+            .unwrap()
+            .with_tenant_entitlements(
+                kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+                    .await
+                    .unwrap(),
+            )
+            .unwrap();
     let tx = f.db.begin().await.unwrap();
     let exposure = preview_exit_exposure(&tx, &reviewer, f.employee, f.today)
         .await
@@ -836,7 +1012,13 @@ async fn exit_authorization_is_idempotent_and_releases_only_for_terminal_hr_stat
     let claims = f.claims(f.manager, "ALL", LoanPermission::FnfRecovery);
     let actor =
         LoanActorScope::from_verified_claims(&claims, f.tenant, LoanPermission::FnfRecovery)
-            .unwrap().with_tenant_entitlements(kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap()).unwrap();
+            .unwrap()
+            .with_tenant_entitlements(
+                kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+                    .await
+                    .unwrap(),
+            )
+            .unwrap();
     let operation = RegisteredHrApproval {
         operation_id: Uuid::new_v4(),
         separation_id: separation,
@@ -945,7 +1127,13 @@ async fn exit_exposure_is_read_only_and_requires_explicit_residual_decision() {
     let loan = funded(&f).await;
     let claims = f.claims(f.manager, "ALL", LoanPermission::ExitReview);
     let actor = LoanActorScope::from_verified_claims(&claims, f.tenant, LoanPermission::ExitReview)
-        .unwrap().with_tenant_entitlements(kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap()).unwrap();
+        .unwrap()
+        .with_tenant_entitlements(
+            kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
     let tx = f.db.begin().await.unwrap();
     let exposure = preview_exit_exposure(&tx, &actor, f.employee, f.today)
         .await
@@ -1087,7 +1275,14 @@ async fn future_payment_date_allows_preview_but_blocks_finalization_without_fina
     .await;
     let claims = f.claims(f.manager, "ALL", LoanPermission::PayrollRecovery);
     let draft = kabipay_payroll::services::payroll_draft::calculate_payroll_cycle(
-        &f.db, f.tenant, &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), cycle.id, None,
+        &f.db,
+        f.tenant,
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
+        cycle.id,
+        None,
     )
     .await
     .unwrap();
@@ -1108,7 +1303,10 @@ async fn future_payment_date_allows_preview_but_blocks_finalization_without_fina
     let error = kabipay_payroll::services::payroll_finalize::finalize_payroll_cycle(
         &f.db,
         f.tenant,
-        &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(),
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
         cycle.id,
         draft.revision,
         &draft.fingerprint,
@@ -1120,10 +1318,17 @@ async fn future_payment_date_allows_preview_but_blocks_finalization_without_fina
         error.to_string().contains(&payment_date.to_string()),
         "{error}"
     );
-    let reloaded = kabipay_payroll::services::payroll_draft::find(&f.db, f.tenant, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), cycle.id)
-        .await
-        .unwrap()
-        .unwrap();
+    let reloaded = kabipay_payroll::services::payroll_draft::find(
+        &f.db,
+        f.tenant,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
+        cycle.id,
+    )
+    .await
+    .unwrap()
+    .unwrap();
     assert!(!reloaded.can_finalize);
     assert_eq!(
         f.account(loan).await.principal.parse::<Decimal>().unwrap(),
@@ -1147,7 +1352,10 @@ async fn future_payment_date_allows_preview_but_blocks_finalization_without_fina
     kabipay_payroll::services::payroll_draft::set_payment_date(
         &f.db,
         f.tenant,
-        &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(),
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
         cycle.id,
         f.today,
         Some(draft.revision),
@@ -1157,7 +1365,10 @@ async fn future_payment_date_allows_preview_but_blocks_finalization_without_fina
     let current = kabipay_payroll::services::payroll_draft::calculate_payroll_cycle(
         &f.db,
         f.tenant,
-        &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(),
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
         cycle.id,
         Some(draft.revision),
     )
@@ -1167,7 +1378,10 @@ async fn future_payment_date_allows_preview_but_blocks_finalization_without_fina
     kabipay_payroll::services::payroll_finalize::finalize_payroll_cycle(
         &f.db,
         f.tenant,
-        &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(),
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
         cycle.id,
         current.revision,
         &current.fingerprint,
@@ -1190,7 +1404,14 @@ async fn finalization_commits_loan_payslip_and_cycle_atomically_and_snapshots_ar
     monthly_input(&f).await;
     let claims = f.claims(f.manager, "ALL", LoanPermission::PayrollRecovery);
     let draft = kabipay_payroll::services::payroll_draft::calculate_payroll_cycle(
-        &f.db, f.tenant, &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), cycle.id, None,
+        &f.db,
+        f.tenant,
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
+        cycle.id,
+        None,
     )
     .await
     .unwrap();
@@ -1198,7 +1419,10 @@ async fn finalization_commits_loan_payslip_and_cycle_atomically_and_snapshots_ar
     let outcome = kabipay_payroll::services::payroll_finalize::finalize_payroll_cycle(
         &f.db,
         f.tenant,
-        &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(),
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
         cycle.id,
         draft.revision,
         &draft.fingerprint,
@@ -1271,7 +1495,10 @@ async fn finalization_commits_loan_payslip_and_cycle_atomically_and_snapshots_ar
         kabipay_payroll::services::payroll_finalize::finalize_payroll_cycle(
             &f.db,
             f.tenant,
-            &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(),
+            &claims,
+            &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+                .await
+                .unwrap(),
             cycle.id,
             draft.revision,
             &draft.fingerprint,
@@ -1279,6 +1506,14 @@ async fn finalization_commits_loan_payslip_and_cycle_atomically_and_snapshots_ar
         )
         .await
         .is_err()
+    );
+    let row = f.db.query_one(Statement::from_sql_and_values(DbBackend::Postgres,
+        "SELECT count(*) AS n FROM loan_posting WHERE tenant_id=$1 AND loan_id=$2 AND source_kind='PAYROLL' AND kind='REPAYMENT'",
+        vec![f.tenant.into(),loan.into()])).await.unwrap().unwrap();
+    assert_eq!(row.try_get::<i64>("", "n").unwrap(), 1);
+    assert_eq!(
+        f.account(loan).await.principal.parse::<Decimal>().unwrap(),
+        Decimal::from(9500)
     );
 }
 
@@ -1291,7 +1526,14 @@ async fn posting_failure_rolls_back_the_payslip_and_preserves_draft_and_loan() {
     monthly_input(&f).await;
     let claims = f.claims(f.manager, "ALL", LoanPermission::PayrollRecovery);
     let draft = kabipay_payroll::services::payroll_draft::calculate_payroll_cycle(
-        &f.db, f.tenant, &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), cycle.id, None,
+        &f.db,
+        f.tenant,
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
+        cycle.id,
+        None,
     )
     .await
     .unwrap();
@@ -1302,7 +1544,10 @@ async fn posting_failure_rolls_back_the_payslip_and_preserves_draft_and_loan() {
     let result = kabipay_payroll::services::payroll_finalize::finalize_payroll_cycle(
         &f.db,
         f.tenant,
-        &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(),
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
         cycle.id,
         draft.revision,
         &draft.fingerprint,
@@ -1348,7 +1593,14 @@ async fn concurrent_receipt_wins_financial_lock_and_stale_payroll_posts_nothing(
     monthly_input(&f).await;
     let claims = f.claims(f.manager, "ALL", LoanPermission::PayrollRecovery);
     let draft = kabipay_payroll::services::payroll_draft::calculate_payroll_cycle(
-        &f.db, f.tenant, &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), cycle.id, None,
+        &f.db,
+        f.tenant,
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
+        cycle.id,
+        None,
     )
     .await
     .unwrap();
@@ -1370,12 +1622,15 @@ async fn concurrent_receipt_wins_financial_lock_and_stale_payroll_posts_nothing(
     .unwrap();
     let connection = f.db.clone();
     let tenant = f.tenant;
-    let metadata = kabipay_common::entitlements::Entitlements::load(&f.db, tenant).await.unwrap();
+    let metadata = kabipay_common::entitlements::Entitlements::load(&f.db, tenant)
+        .await
+        .unwrap();
     let mut finalize = tokio::spawn(async move {
         kabipay_payroll::services::payroll_finalize::finalize_payroll_cycle(
             &connection,
             tenant,
-            &claims, &metadata,
+            &claims,
+            &metadata,
             cycle.id,
             draft.revision,
             &draft.fingerprint,
@@ -1420,9 +1675,19 @@ async fn loan_recovery_defers_when_salary_is_paid_or_only_a_small_cash_balance_r
         value.input.advance_already_paid = Some((10000 - cash).to_string());
         value.calculation =
             kabipay_payroll::services::payroll_rules::calculate_period(&value.input).unwrap();
-        loan_recovery::prepare(&tx, &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), &cycle, 1, f.employee, &mut value)
-            .await
-            .unwrap();
+        loan_recovery::prepare(
+            &tx,
+            &claims,
+            &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+                .await
+                .unwrap(),
+            &cycle,
+            1,
+            f.employee,
+            &mut value,
+        )
+        .await
+        .unwrap();
         let expected = if cash == 0 { 0 } else { 200 };
         assert_eq!(value.calculation.loan_recovery, Decimal::from(expected));
         assert_eq!(
@@ -1462,9 +1727,19 @@ async fn earlier_salary_cannot_be_spent_again_by_a_supplementary_recovery_quote(
         kabipay_payroll::services::payroll_rules::calculate_period(&value.input).unwrap();
     let tx = f.db.begin().await.unwrap();
     let claims = f.claims(f.manager, "ALL", LoanPermission::PayrollRecovery);
-    loan_recovery::prepare(&tx, &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), &current, 1, f.employee, &mut value)
-        .await
-        .unwrap();
+    loan_recovery::prepare(
+        &tx,
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
+        &current,
+        1,
+        f.employee,
+        &mut value,
+    )
+    .await
+    .unwrap();
     assert_eq!(value.calculation.loan_recovery, Decimal::from(100));
     assert_eq!(value.calculation.remaining_payable, Decimal::ZERO);
     let quote = &value.loan_recovery.as_ref().unwrap().quote;
@@ -1483,20 +1758,38 @@ async fn setting_draft_payment_date_requires_latest_review_and_invalidates_old_f
     monthly_input(&f).await;
     let claims = f.claims(f.manager, "ALL", LoanPermission::PayrollRecovery);
     let draft = kabipay_payroll::services::payroll_draft::calculate_payroll_cycle(
-        &f.db, f.tenant, &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), cycle.id, None,
+        &f.db,
+        f.tenant,
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
+        cycle.id,
+        None,
     )
     .await
     .unwrap();
     let date = f.today + chrono::Duration::days(1);
     assert!(kabipay_payroll::services::payroll_draft::set_payment_date(
-        &f.db, f.tenant, &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(), cycle.id, date, None
+        &f.db,
+        f.tenant,
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
+        cycle.id,
+        date,
+        None
     )
     .await
     .is_err());
     kabipay_payroll::services::payroll_draft::set_payment_date(
         &f.db,
         f.tenant,
-        &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(),
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
         cycle.id,
         date,
         Some(draft.revision),
@@ -1507,7 +1800,10 @@ async fn setting_draft_payment_date_requires_latest_review_and_invalidates_old_f
         kabipay_payroll::services::payroll_finalize::finalize_payroll_cycle(
             &f.db,
             f.tenant,
-            &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(),
+            &claims,
+            &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+                .await
+                .unwrap(),
             cycle.id,
             draft.revision,
             &draft.fingerprint,
@@ -1530,7 +1826,10 @@ async fn setting_draft_payment_date_requires_latest_review_and_invalidates_old_f
     assert!(kabipay_payroll::services::payroll_draft::set_payment_date(
         &f.db,
         f.tenant,
-        &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(),
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
         cycle.id,
         f.today,
         Some(draft.revision)
@@ -1546,7 +1845,10 @@ async fn setting_draft_payment_date_requires_latest_review_and_invalidates_old_f
     assert!(kabipay_payroll::services::payroll_draft::set_payment_date(
         &f.db,
         f.tenant,
-        &claims, &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant).await.unwrap(),
+        &claims,
+        &kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+            .await
+            .unwrap(),
         cycle.id,
         f.today,
         Some(draft.revision)
@@ -1598,4 +1900,427 @@ fn manual_deductions_cannot_impersonate_ledger_backed_loan_recovery() {
             kabipay_payroll::services::unpaid_leave_policy::ensure_manual_component(code).is_err()
         );
     }
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL fixture"]
+async fn malformed_outbox_envelopes_remain_visible_without_blocking_valid_events() {
+    let f = fixture::Fixture::new(100000).await;
+    let loan = funded(&f).await;
+    let invalid = [
+        serde_json::json!({"employeeId": f.employee}),
+        serde_json::json!({"employeeId": f.employee, "revision": 999}),
+        serde_json::json!({"employeeId": f.employee, "revision": 9223372036854775808_u64}),
+        serde_json::json!({"employeeId": f.employee, "revision": "bad"}),
+    ];
+    let mut invalid_ids = Vec::new();
+    for payload in invalid {
+        let id = Uuid::new_v4();
+        invalid_ids.push(id);
+        fixture::sql(&f.db, "INSERT INTO loan_internal_outbox(id,tenant_id,employee_id,event_type,aggregate_revision,payload,available_at,attempts) VALUES($1,$2,$3,'FIXTURE',1,$4,NOW(),0)", vec![id.into(), f.tenant.into(), f.employee.into(), payload.into()]).await;
+    }
+    let request = f.request(f.other_user, "other-request").await;
+    let other_loan = f
+        .apply(
+            f.manager,
+            "ALL",
+            request.version,
+            "other-approve",
+            f.approval(request.record_id, InterestMethod::InterestFree),
+        )
+        .await
+        .unwrap()
+        .loan_id
+        .unwrap();
+    let mut valid_ids = Vec::new();
+    for employee in [f.employee, f.other] {
+        let row =
+            f.db.query_one(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT revision FROM loan_employee_state WHERE tenant_id=$1 AND employee_id=$2",
+                vec![f.tenant.into(), employee.into()],
+            ))
+            .await
+            .unwrap()
+            .unwrap();
+        let revision: i64 = row.try_get("", "revision").unwrap();
+        let id = Uuid::new_v4();
+        valid_ids.push(id);
+        fixture::sql(&f.db, "INSERT INTO loan_internal_outbox(id,tenant_id,employee_id,event_type,aggregate_revision,payload,available_at,attempts) VALUES($1,$2,$3,'FIXTURE',$4,$5,NOW(),0)", vec![id.into(), f.tenant.into(), employee.into(), revision.into(), serde_json::json!({"employeeId": employee, "revision": revision}).into()]).await;
+    }
+    kabipay_payroll::services::loan_reconciliation::reconcile_due(&f.db, f.tenant)
+        .await
+        .unwrap();
+    for id in invalid_ids {
+        let row = f.db.query_one(Statement::from_sql_and_values(DbBackend::Postgres, "SELECT delivered_at IS NULL AS retained, EXISTS(SELECT 1 FROM loan_reconciliation_invalid_event q WHERE q.tenant_id=o.tenant_id AND q.event_id=o.id) AS quarantined, EXISTS(SELECT 1 FROM loan_consumer_receipt c WHERE c.tenant_id=o.tenant_id AND c.event_id=o.id) AS receipted FROM loan_internal_outbox o WHERE tenant_id=$1 AND id=$2", vec![f.tenant.into(),id.into()])).await.unwrap().unwrap();
+        assert!(row.try_get::<bool>("", "retained").unwrap());
+        assert!(row.try_get::<bool>("", "quarantined").unwrap());
+        assert!(!row.try_get::<bool>("", "receipted").unwrap());
+    }
+    for id in valid_ids {
+        let row = f.db.query_one(Statement::from_sql_and_values(DbBackend::Postgres, "SELECT delivered_at IS NOT NULL AS delivered, EXISTS(SELECT 1 FROM loan_consumer_receipt c WHERE c.tenant_id=o.tenant_id AND c.event_id=o.id) AS receipted FROM loan_internal_outbox o WHERE tenant_id=$1 AND id=$2", vec![f.tenant.into(),id.into()])).await.unwrap().unwrap();
+        assert!(row.try_get::<bool>("", "delivered").unwrap());
+        assert!(row.try_get::<bool>("", "receipted").unwrap());
+    }
+    let row = f.db.query_one(Statement::from_sql_and_values(DbBackend::Postgres, "SELECT count(*) AS n FROM loan_reconciliation_status WHERE tenant_id=$1 AND id IN ($2,$3)", vec![f.tenant.into(),loan.into(),other_loan.into()])).await.unwrap().unwrap();
+    assert_eq!(row.try_get::<i64>("", "n").unwrap(), 2);
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL fixture"]
+async fn failed_account_is_retried_without_starving_more_than_one_batch() {
+    let f = fixture::Fixture::new(200000).await;
+    for n in 0..12 {
+        let employee = Uuid::new_v4();
+        let user = Uuid::new_v4();
+        fixture::sql(&f.db, "INSERT INTO employee(id,tenant_id,user_id,employment_type,date_of_joining,status,is_deleted) VALUES($1,$2,$3,'FULL_TIME','2020-01-01','ACTIVE',FALSE)", vec![employee.into(), f.tenant.into(), user.into()]).await;
+        let request = f.request(user, &format!("request-{n}")).await;
+        f.apply(
+            f.manager,
+            "ALL",
+            request.version,
+            &format!("approve-{n}"),
+            f.approval(request.record_id, InterestMethod::InterestFree),
+        )
+        .await
+        .unwrap();
+    }
+    let tx = f.db.begin().await.unwrap();
+    let first = due_financial_audits(&tx, f.tenant, 10).await.unwrap()[0];
+    let backlog = financial_audit_backlog(&tx, f.tenant).await.unwrap();
+    assert_eq!(backlog.due, 12);
+    assert!(backlog.oldest_due_seconds >= 0);
+    tx.commit().await.unwrap();
+    // UUID hex keeps identifiers safe and avoids collisions after an interrupted run.
+    let fault_name = format!("reject_one_loan_audit_{}", Uuid::new_v4().simple());
+    fixture::sql(&f.db, &format!("CREATE FUNCTION {fault_name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.loan_id = '{first}'::uuid THEN RAISE EXCEPTION 'injected account failure'; END IF; RETURN NEW; END $$"), vec![]).await;
+    fixture::sql(&f.db, &format!("CREATE TRIGGER {fault_name} BEFORE INSERT ON loan_reconciliation_run FOR EACH ROW EXECUTE FUNCTION {fault_name}()"), vec![]).await;
+    kabipay_payroll::services::loan_reconciliation::reconcile_due(&f.db, f.tenant)
+        .await
+        .unwrap();
+    let tx = f.db.begin().await.unwrap();
+    let backlog = financial_audit_backlog(&tx, f.tenant).await.unwrap();
+    assert_eq!(backlog.due, 3);
+    assert_eq!(backlog.deferred, 1);
+    tx.commit().await.unwrap();
+    kabipay_payroll::services::loan_reconciliation::reconcile_due(&f.db, f.tenant)
+        .await
+        .unwrap();
+    let row = f.db.query_one(Statement::from_sql_and_values(DbBackend::Postgres,
+        "SELECT (SELECT count(*) FROM loan_reconciliation_status WHERE tenant_id=$1) AS healthy, (SELECT attempts FROM loan_reconciliation_attempt WHERE tenant_id=$1 AND loan_id=$2 AND resolved_at IS NULL) AS attempts, (SELECT next_retry_at>NOW() FROM loan_reconciliation_attempt WHERE tenant_id=$1 AND loan_id=$2) AS deferred",
+        vec![f.tenant.into(), first.into()])).await.unwrap().unwrap();
+    assert_eq!(row.try_get::<i64>("", "healthy").unwrap(), 11);
+    assert_eq!(row.try_get::<i32>("", "attempts").unwrap(), 1);
+    assert!(row.try_get::<bool>("", "deferred").unwrap());
+    fixture::sql(&f.db, "UPDATE loan_reconciliation_attempt SET next_retry_at=NOW()-INTERVAL '1 second' WHERE tenant_id=$1 AND loan_id=$2", vec![f.tenant.into(),first.into()]).await;
+    kabipay_payroll::services::loan_reconciliation::reconcile_due(&f.db, f.tenant)
+        .await
+        .unwrap();
+    let row = f.db.query_one(Statement::from_sql_and_values(DbBackend::Postgres, "SELECT attempts, next_retry_at > NOW()+INTERVAL '45 seconds' AS backed_off FROM loan_reconciliation_attempt WHERE tenant_id=$1 AND loan_id=$2", vec![f.tenant.into(),first.into()])).await.unwrap().unwrap();
+    assert_eq!(row.try_get::<i32>("", "attempts").unwrap(), 2);
+    assert!(row.try_get::<bool>("", "backed_off").unwrap());
+    fixture::sql(
+        &f.db,
+        &format!("DROP TRIGGER {fault_name} ON loan_reconciliation_run"),
+        vec![],
+    )
+    .await;
+    fixture::sql(&f.db, &format!("DROP FUNCTION {fault_name}()"), vec![]).await;
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL fixture"]
+async fn failed_or_stale_audit_blocks_commit_until_fresh_review() {
+    let f = fixture::Fixture::new(100000).await;
+    let loan = funded(&f).await;
+    let cycle = cycle(&f).await;
+    let claims = f.claims(f.manager, "ALL", LoanPermission::PayrollRecovery);
+    let entitlements = kabipay_common::entitlements::Entitlements::load(&f.db, f.tenant)
+        .await
+        .unwrap();
+    let tx = f.db.begin().await.unwrap();
+    let mut value = prepared(&f);
+    loan_recovery::prepare(
+        &tx,
+        &claims,
+        &entitlements,
+        &cycle,
+        1,
+        f.employee,
+        &mut value,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let tx = f.db.begin().await.unwrap();
+    let claim = claim_financial_audit(&tx, f.tenant, loan)
+        .await
+        .unwrap()
+        .unwrap();
+    tx.commit().await.unwrap();
+    let tx = f.db.begin().await.unwrap();
+    assert!(claim_financial_audit(&tx, f.tenant, loan)
+        .await
+        .unwrap()
+        .is_none());
+    tx.commit().await.unwrap();
+    // Simulate an expired worker lease: expiry permits a retry, never a recovery.
+    fixture::sql(&f.db, "UPDATE loan_reconciliation_attempt SET next_retry_at=NOW()-INTERVAL '1 second' WHERE tenant_id=$1 AND loan_id=$2", vec![f.tenant.into(), loan.into()]).await;
+    let tx = f.db.begin().await.unwrap();
+    assert!(loan_recovery::post(
+        &tx,
+        &claims,
+        &entitlements,
+        value.loan_recovery.as_ref().unwrap()
+    )
+    .await
+    .is_err());
+    tx.rollback().await.unwrap();
+    let tx = f.db.begin().await.unwrap();
+    record_financial_audit_failure(&tx, f.tenant, loan, claim)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let tx = f.db.begin().await.unwrap();
+    assert!(loan_recovery::post(
+        &tx,
+        &claims,
+        &entitlements,
+        value.loan_recovery.as_ref().unwrap()
+    )
+    .await
+    .is_err());
+    tx.rollback().await.unwrap();
+    let tx = f.db.begin().await.unwrap();
+    kabipay_payroll::services::loan_reconciliation::reconcile_account(
+        &tx,
+        f.tenant,
+        loan,
+        Some(f.manager),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let tx = f.db.begin().await.unwrap();
+    loan_recovery::post(
+        &tx,
+        &claims,
+        &entitlements,
+        value.loan_recovery.as_ref().unwrap(),
+    )
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    f.apply(
+        f.manager,
+        "ALL",
+        2,
+        "stale-audit-receipt",
+        LoanCommand::RecordReceipt {
+            loan_id: loan,
+            payment: f.payment(100),
+        },
+    )
+    .await
+    .unwrap();
+    let tx = f.db.begin().await.unwrap();
+    let mut next = prepared(&f);
+    assert!(loan_recovery::prepare(
+        &tx,
+        &claims,
+        &entitlements,
+        &cycle,
+        2,
+        f.employee,
+        &mut next
+    )
+    .await
+    .is_err());
+    tx.rollback().await.unwrap();
+    let tx = f.db.begin().await.unwrap();
+    kabipay_payroll::services::loan_reconciliation::reconcile_account(
+        &tx,
+        f.tenant,
+        loan,
+        Some(f.manager),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let tx = f.db.begin().await.unwrap();
+    loan_recovery::prepare(
+        &tx,
+        &claims,
+        &entitlements,
+        &cycle,
+        2,
+        f.employee,
+        &mut next,
+    )
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL fixture"]
+async fn stale_workers_cannot_override_a_reclaim_or_manual_review() {
+    let f = fixture::Fixture::new(100000).await;
+    let loan = funded(&f).await;
+    let tx = f.db.begin().await.unwrap();
+    let selected_a = due_financial_audits(&tx, f.tenant, 10).await.unwrap();
+    let selected_b = due_financial_audits(&tx, f.tenant, 10).await.unwrap();
+    assert!(selected_a.contains(&loan) && selected_b.contains(&loan));
+    tx.commit().await.unwrap();
+    let db_a = f.db.clone();
+    let db_b = f.db.clone();
+    let tenant = f.tenant;
+    let worker = |db: sea_orm::DatabaseConnection| async move {
+        let tx = db.begin().await.unwrap();
+        let claim = claim_financial_audit(&tx, tenant, loan).await.unwrap();
+        tx.commit().await.unwrap();
+        claim
+    };
+    let (first, second) = tokio::join!(worker(db_a), worker(db_b));
+    assert_ne!(first.is_some(), second.is_some());
+    let a = first.or(second).unwrap();
+    fixture::sql(&f.db, "UPDATE loan_reconciliation_attempt SET next_retry_at=NOW()-INTERVAL '1 second' WHERE tenant_id=$1 AND loan_id=$2", vec![f.tenant.into(), loan.into()]).await;
+    let tx = f.db.begin().await.unwrap();
+    let b = claim_financial_audit(&tx, f.tenant, loan)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(a, b);
+    assert!(!financial_audit_claim_current(&tx, f.tenant, loan, a)
+        .await
+        .unwrap());
+    assert!(!record_financial_audit_failure(&tx, f.tenant, loan, a)
+        .await
+        .unwrap());
+    assert!(financial_audit_claim_current(&tx, f.tenant, loan, b)
+        .await
+        .unwrap());
+    let facts = inspect_loan_financials(&tx, f.tenant, loan).await.unwrap();
+    assert!(
+        persist_claimed_loan_audit(&tx, f.tenant, facts, vec![], 0, a)
+            .await
+            .is_err()
+    );
+    tx.commit().await.unwrap();
+    let tx = f.db.begin().await.unwrap();
+    kabipay_payroll::services::loan_reconciliation::reconcile_account(
+        &tx,
+        f.tenant,
+        loan,
+        Some(f.manager),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let tx = f.db.begin().await.unwrap();
+    assert!(!financial_audit_claim_current(&tx, f.tenant, loan, b)
+        .await
+        .unwrap());
+    assert!(!record_financial_audit_failure(&tx, f.tenant, loan, b)
+        .await
+        .unwrap());
+    assert!(claim_financial_audit(&tx, f.tenant, loan)
+        .await
+        .unwrap()
+        .is_none());
+    let row = tx.query_one(Statement::from_sql_and_values(DbBackend::Postgres, "SELECT resolved_at IS NOT NULL AS resolved FROM loan_reconciliation_attempt WHERE tenant_id=$1 AND loan_id=$2", vec![f.tenant.into(),loan.into()])).await.unwrap().unwrap();
+    assert!(row.try_get::<bool>("", "resolved").unwrap());
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL fixture"]
+async fn healthy_unaudited_backlog_remains_visible_until_all_batches_finish() {
+    let f = fixture::Fixture::new(200000).await;
+    for n in 0..11 {
+        let employee = Uuid::new_v4();
+        let user = Uuid::new_v4();
+        fixture::sql(&f.db, "INSERT INTO employee(id,tenant_id,user_id,employment_type,date_of_joining,status,is_deleted) VALUES($1,$2,$3,'FULL_TIME','2020-01-01','ACTIVE',FALSE)", vec![employee.into(), f.tenant.into(), user.into()]).await;
+        let request = f.request(user, &format!("backlog-request-{n}")).await;
+        f.apply(
+            f.manager,
+            "ALL",
+            request.version,
+            &format!("backlog-approve-{n}"),
+            f.approval(request.record_id, InterestMethod::InterestFree),
+        )
+        .await
+        .unwrap();
+    }
+    kabipay_payroll::services::loan_reconciliation::reconcile_due(&f.db, f.tenant)
+        .await
+        .unwrap();
+    let tx = f.db.begin().await.unwrap();
+    let backlog = financial_audit_backlog(&tx, f.tenant).await.unwrap();
+    assert_eq!(backlog.due, 1);
+    assert_eq!(backlog.deferred, 0);
+    assert!(backlog.oldest_due_seconds >= 0);
+    tx.commit().await.unwrap();
+    kabipay_payroll::services::loan_reconciliation::reconcile_due(&f.db, f.tenant)
+        .await
+        .unwrap();
+    let tx = f.db.begin().await.unwrap();
+    let backlog = financial_audit_backlog(&tx, f.tenant).await.unwrap();
+    assert_eq!(backlog.due, 0);
+    assert_eq!(backlog.oldest_due_seconds, 0);
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL fixture"]
+async fn audit_covers_employee_revision_not_event_wall_clock() {
+    let f = fixture::Fixture::new(100000).await;
+    let loan = funded(&f).await;
+    let tx = f.db.begin().await.unwrap();
+    kabipay_payroll::services::loan_reconciliation::reconcile_account(
+        &tx,
+        f.tenant,
+        loan,
+        Some(f.manager),
+    )
+    .await
+    .unwrap();
+    acknowledge_financial_events(&tx, f.tenant, 100)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    // A writer's transaction may start before the audit and acquire the shared
+    // financial lock afterward; emulate its older transaction timestamp.
+    fixture::sql(
+        &f.db,
+        "UPDATE loan_employee_state SET revision=revision+1 WHERE tenant_id=$1 AND employee_id=$2",
+        vec![f.tenant.into(), f.employee.into()],
+    )
+    .await;
+    let id = Uuid::new_v4();
+    fixture::sql(&f.db, "INSERT INTO loan_internal_outbox(id,tenant_id,employee_id,event_type,aggregate_revision,payload,available_at,created_at,attempts) SELECT $1,tenant_id,employee_id,'FIXTURE',revision,jsonb_build_object('employeeId',employee_id,'revision',revision),NOW(),NOW()-INTERVAL '1 day',0 FROM loan_employee_state WHERE tenant_id=$2 AND employee_id=$3", vec![id.into(),f.tenant.into(),f.employee.into()]).await;
+    let tx = f.db.begin().await.unwrap();
+    assert!(due_financial_audits(&tx, f.tenant, 10)
+        .await
+        .unwrap()
+        .contains(&loan));
+    acknowledge_financial_events(&tx, f.tenant, 100)
+        .await
+        .unwrap();
+    let row = tx.query_one(Statement::from_sql_and_values(DbBackend::Postgres,"SELECT delivered_at IS NULL AS pending FROM loan_internal_outbox WHERE tenant_id=$1 AND id=$2",vec![f.tenant.into(),id.into()])).await.unwrap().unwrap();
+    assert!(row.try_get::<bool>("", "pending").unwrap());
+    kabipay_payroll::services::loan_reconciliation::reconcile_account(
+        &tx,
+        f.tenant,
+        loan,
+        Some(f.manager),
+    )
+    .await
+    .unwrap();
+    acknowledge_financial_events(&tx, f.tenant, 100)
+        .await
+        .unwrap();
+    let row = tx.query_one(Statement::from_sql_and_values(DbBackend::Postgres,"SELECT delivered_at IS NOT NULL AS delivered FROM loan_internal_outbox WHERE tenant_id=$1 AND id=$2",vec![f.tenant.into(),id.into()])).await.unwrap().unwrap();
+    assert!(row.try_get::<bool>("", "delivered").unwrap());
+    tx.commit().await.unwrap();
 }

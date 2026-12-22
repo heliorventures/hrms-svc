@@ -7,8 +7,7 @@ use kabipay_common::{
         data_scope_from_claims, resolve_employee_scope_filter, resolve_viewer_employee,
     },
     context::{
-        ClientClaims, ScopeType, PERM_ATTENDANCE_READ, PERM_TIMESHEET_APPROVE,
-        PERM_TIMESHEET_READ,
+        ClientClaims, ScopeType, PERM_ATTENDANCE_READ, PERM_TIMESHEET_APPROVE, PERM_TIMESHEET_READ,
     },
     subgraph::{ops_db, require_tenant_id, resolve_client_employee_id, tenant_db},
     tenant_business_clock::TenantBusinessClock,
@@ -16,16 +15,15 @@ use kabipay_common::{
 };
 use uuid::Uuid;
 
-use crate::resolvers::types::{
-    AttendanceAdjustmentPolicyDto, AttendanceConnectionDto, AttendanceDto, AttendanceEdgeDto,
-    AttendanceDailyReportConnectionDto, AttendanceDailyReportEdgeDto, AttendancePageInfoDto,
-    AttendancePeriodSummaryDto,
-    AttendancePunchPolicyDto, AttendanceReportSummaryDto, HolidayCalendarDto, HolidayDayDto,
-    HolidayEntryDto, ManagedAttendanceConnectionDto, ManagedAttendanceDto,
-    ManagedAttendanceEdgeDto, PunchDaySummaryDto, ShiftDto, TimesheetEntryDto,
-    TimesheetLockPolicyDto, TimesheetProjectOptionDto, TimesheetWeekBatchDto,
-};
 use crate::resolvers::attendance_management_auth;
+use crate::resolvers::types::{
+    AttendanceAdjustmentPolicyDto, AttendanceConnectionDto, AttendanceDailyReportConnectionDto,
+    AttendanceDailyReportEdgeDto, AttendanceDto, AttendanceEdgeDto, AttendancePageInfoDto,
+    AttendancePeriodSummaryDto, AttendancePunchPolicyDto, AttendanceReportSummaryDto,
+    HolidayCalendarDto, HolidayDayDto, HolidayEntryDto, ManagedAttendanceConnectionDto,
+    ManagedAttendanceDto, ManagedAttendanceEdgeDto, PunchDaySummaryDto, ShiftDto,
+    TimesheetEntryDto, TimesheetLockPolicyDto, TimesheetProjectOptionDto, TimesheetWeekBatchDto,
+};
 use crate::services::{
     attendance_management_service, attendance_report_service, attendance_service,
     attendance_summary_service, hrms_master_service, punch_policy, timesheet_batch_service,
@@ -40,30 +38,26 @@ fn self_attendance_date_range(
     let to_date = to_date.unwrap_or(today);
     let from_date = match from_date {
         Some(value) => value,
-        None => to_date.checked_sub_signed(Duration::days(91)).ok_or_else(|| {
-            KabiPayError::Validation("invalid attendance date range".into()).into_graphql()
-        })?,
+        None => to_date
+            .checked_sub_signed(Duration::days(91))
+            .ok_or_else(|| {
+                KabiPayError::Validation("invalid attendance date range".into()).into_graphql()
+            })?,
     };
     attendance_management_service::validate_date_range(from_date, to_date)
         .map_err(KabiPayError::into_graphql)?;
     Ok((from_date, to_date))
 }
 
-fn attendance_read_scope_from_claims(
-    claims: Option<&ClientClaims>,
-) -> KabiPayResult<ScopeType> {
+fn attendance_read_scope_from_claims(claims: Option<&ClientClaims>) -> KabiPayResult<ScopeType> {
     data_scope_from_claims(claims, PERM_ATTENDANCE_READ)
 }
 
-fn timesheet_read_scope_from_claims(
-    claims: Option<&ClientClaims>,
-) -> KabiPayResult<ScopeType> {
+fn timesheet_read_scope_from_claims(claims: Option<&ClientClaims>) -> KabiPayResult<ScopeType> {
     data_scope_from_claims(claims, PERM_TIMESHEET_READ)
 }
 
-fn timesheet_approval_scope_from_claims(
-    claims: Option<&ClientClaims>,
-) -> KabiPayResult<ScopeType> {
+fn timesheet_approval_scope_from_claims(claims: Option<&ClientClaims>) -> KabiPayResult<ScopeType> {
     data_scope_from_claims(claims, PERM_TIMESHEET_APPROVE)
 }
 
@@ -86,54 +80,129 @@ pub struct QueryRoot;
 
 #[Object]
 impl QueryRoot {
-    async fn working_calendar_policy(&self, ctx: &Context<'_>, location_id: Option<ID>) -> Result<super::weekly_off_types::WorkingCalendarPolicy> {
-        super::mutation::require_all_authority(ctx,kabipay_common::context::PERM_ATTENDANCE_PUNCH_POLICY)?;
-        let tenant = require_tenant_id(ctx)?; let db = tenant_db(ctx,tenant).await?;
-        let location = location_id.map(|id| Uuid::parse_str(id.as_str()).map_err(|_|KabiPayError::Validation("invalid locationId".into()).into_graphql())).transpose()?;
-        let clock = TenantBusinessClock::load(ops_db(ctx)?,tenant).await.map_err(KabiPayError::into_graphql)?;
-        let state = crate::services::weekly_off_policy_service::read(&db,tenant,location).await.map_err(KabiPayError::into_graphql)?;
-        super::weekly_off_types::dto(state,location,clock.now_date()).map_err(KabiPayError::into_graphql)
+    async fn working_calendar_policy(
+        &self,
+        ctx: &Context<'_>,
+        location_id: Option<ID>,
+    ) -> Result<super::weekly_off_types::WorkingCalendarPolicy> {
+        super::mutation::require_all_authority(
+            ctx,
+            kabipay_common::context::PERM_ATTENDANCE_PUNCH_POLICY,
+        )?;
+        let tenant = require_tenant_id(ctx)?;
+        let db = tenant_db(ctx, tenant).await?;
+        let location = location_id
+            .map(|id| {
+                Uuid::parse_str(id.as_str()).map_err(|_| {
+                    KabiPayError::Validation("invalid locationId".into()).into_graphql()
+                })
+            })
+            .transpose()?;
+        let clock = TenantBusinessClock::load(ops_db(ctx)?, tenant)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
+        let state = crate::services::weekly_off_policy_service::read(&db, tenant, location)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
+        super::weekly_off_types::dto(state, location, clock.now_date())
+            .map_err(KabiPayError::into_graphql)
     }
-    async fn preview_weekly_off_month(&self, ctx: &Context<'_>, rule: super::weekly_off_types::WeeklyOffRuleInput, month: u32, year: i32) -> Result<Vec<NaiveDate>> {
-        super::mutation::require_all_authority(ctx,kabipay_common::context::PERM_ATTENDANCE_PUNCH_POLICY)?;
-        crate::services::weekly_off_policy_service::preview(&rule.rule().map_err(KabiPayError::into_graphql)?,month,year).map_err(KabiPayError::into_graphql)
+    async fn preview_weekly_off_month(
+        &self,
+        ctx: &Context<'_>,
+        rule: super::weekly_off_types::WeeklyOffRuleInput,
+        month: u32,
+        year: i32,
+    ) -> Result<Vec<NaiveDate>> {
+        super::mutation::require_all_authority(
+            ctx,
+            kabipay_common::context::PERM_ATTENDANCE_PUNCH_POLICY,
+        )?;
+        crate::services::weekly_off_policy_service::preview(
+            &rule.rule().map_err(KabiPayError::into_graphql)?,
+            month,
+            year,
+        )
+        .map_err(KabiPayError::into_graphql)
     }
     /// Tenant configuration metadata; only explicit ALL configuration authority.
-    async fn attendance_day_policy(&self, ctx: &Context<'_>) -> Result<crate::resolvers::types::AttendanceDayPolicyDto> {
+    async fn attendance_day_policy(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<crate::resolvers::types::AttendanceDayPolicyDto> {
         let tenant_id = require_tenant_id(ctx)?;
-        super::mutation::require_all_authority(ctx, kabipay_common::context::PERM_ATTENDANCE_PUNCH_POLICY)?;
+        super::mutation::require_all_authority(
+            ctx,
+            kabipay_common::context::PERM_ATTENDANCE_PUNCH_POLICY,
+        )?;
         let db = tenant_db(ctx, tenant_id).await?;
-        let clock = TenantBusinessClock::load(ops_db(ctx)?, tenant_id).await.map_err(KabiPayError::into_graphql)?;
+        let clock = TenantBusinessClock::load(ops_db(ctx)?, tenant_id)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
         let now = chrono::Utc::now();
-        let state = crate::services::attendance_day::policy(&db, tenant_id, clock, now).await.map_err(KabiPayError::into_graphql)?;
-        crate::resolvers::types::AttendanceDayPolicyDto::from_state(state, now).map_err(KabiPayError::into_graphql)
+        let state = crate::services::attendance_day::policy(&db, tenant_id, clock, now)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
+        crate::resolvers::types::AttendanceDayPolicyDto::from_state(state, now)
+            .map_err(KabiPayError::into_graphql)
     }
 
     /// Read-only metadata for current or historical corrections; no employee data.
-    async fn attendance_day_window(&self, ctx: &Context<'_>, work_date: Option<NaiveDate>) -> Result<crate::resolvers::types::AttendanceDayWindowDto> {
+    async fn attendance_day_window(
+        &self,
+        ctx: &Context<'_>,
+        work_date: Option<NaiveDate>,
+    ) -> Result<crate::resolvers::types::AttendanceDayWindowDto> {
         let tenant_id = require_tenant_id(ctx)?;
         attendance_read_scope(ctx)?;
         let db = tenant_db(ctx, tenant_id).await?;
-        let clock = TenantBusinessClock::load(ops_db(ctx)?, tenant_id).await.map_err(KabiPayError::into_graphql)?;
+        let clock = TenantBusinessClock::load(ops_db(ctx)?, tenant_id)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
         let now = chrono::Utc::now();
         let window = match work_date {
-            Some(date) => crate::services::attendance_day::window_for_date(&db, tenant_id, clock, date, now).await,
-            None => crate::services::attendance_day::current_window(&db, tenant_id, clock, now).await,
-        }.map_err(KabiPayError::into_graphql)?;
+            Some(date) => {
+                crate::services::attendance_day::window_for_date(&db, tenant_id, clock, date, now)
+                    .await
+            }
+            None => {
+                crate::services::attendance_day::current_window(&db, tenant_id, clock, now).await
+            }
+        }
+        .map_err(KabiPayError::into_graphql)?;
         Ok(window.into())
     }
 
-    async fn preview_attendance_day_policy(&self, ctx: &Context<'_>, input: crate::resolvers::types::ScheduleAttendanceDayPolicyInput) -> Result<crate::resolvers::types::AttendanceDayPolicyPreviewDto> {
+    async fn preview_attendance_day_policy(
+        &self,
+        ctx: &Context<'_>,
+        input: crate::resolvers::types::ScheduleAttendanceDayPolicyInput,
+    ) -> Result<crate::resolvers::types::AttendanceDayPolicyPreviewDto> {
         let tenant_id = require_tenant_id(ctx)?;
-        super::mutation::require_all_authority(ctx, kabipay_common::context::PERM_ATTENDANCE_PUNCH_POLICY)?;
+        super::mutation::require_all_authority(
+            ctx,
+            kabipay_common::context::PERM_ATTENDANCE_PUNCH_POLICY,
+        )?;
         let command = input.command().map_err(KabiPayError::into_graphql)?;
         let claims = kabipay_common::subgraph::require_client_claims(ctx)?;
         let db = tenant_db(ctx, tenant_id).await?;
-        let clock = TenantBusinessClock::load(ops_db(ctx)?, tenant_id).await.map_err(KabiPayError::into_graphql)?;
-        let preview = crate::services::attendance_day::preview_policy(&db, tenant_id, clock, claims, command, chrono::Utc::now())
-            .await.map_err(KabiPayError::into_graphql)?;
+        let clock = TenantBusinessClock::load(ops_db(ctx)?, tenant_id)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
+        let preview = crate::services::attendance_day::preview_policy(
+            &db,
+            tenant_id,
+            clock,
+            claims,
+            command,
+            chrono::Utc::now(),
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
         Ok(crate::resolvers::types::AttendanceDayPolicyPreviewDto {
-            revision: preview.revision, transition: preview.transition.into(), following: preview.following.into(),
+            revision: preview.revision,
+            transition: preview.transition.into(),
+            following: preview.following.into(),
         })
     }
     async fn attendance_health(&self) -> &'static str {
@@ -184,12 +253,22 @@ impl QueryRoot {
         let filt = resolve_employee_scope_filter(&db, tenant_id, scope, viewer)
             .await
             .map_err(KabiPayError::into_graphql)?;
-        let mut rows = attendance_service::list_attendance(&db, tenant_id, limit, &filt, from_date, to_date)
+        let mut rows =
+            attendance_service::list_attendance(&db, tenant_id, limit, &filt, from_date, to_date)
+                .await
+                .map_err(KabiPayError::into_graphql)?;
+        let clock = TenantBusinessClock::load(ops_db(ctx)?, tenant_id)
             .await
             .map_err(KabiPayError::into_graphql)?;
-        let clock = TenantBusinessClock::load(ops_db(ctx)?, tenant_id).await.map_err(KabiPayError::into_graphql)?;
-        crate::services::attendance_day_runtime::project_rows(&db, tenant_id, clock, &mut rows, chrono::Utc::now())
-            .await.map_err(KabiPayError::into_graphql)?;
+        crate::services::attendance_day_runtime::project_rows(
+            &db,
+            tenant_id,
+            clock,
+            &mut rows,
+            chrono::Utc::now(),
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
         Ok(rows.into_iter().map(AttendanceDto::from).collect())
     }
 
@@ -212,7 +291,12 @@ impl QueryRoot {
             .await
             .map_err(KabiPayError::into_graphql)?;
         let summary = attendance_summary_service::my_attendance_summary(
-            &db, tenant_id, employee_id, from_date, to_date, clock,
+            &db,
+            tenant_id,
+            employee_id,
+            from_date,
+            to_date,
+            clock,
         )
         .await
         .map_err(KabiPayError::into_graphql)?;
@@ -237,8 +321,14 @@ impl QueryRoot {
         let clock = TenantBusinessClock::load(ops_db(ctx)?, tenant_id)
             .await
             .map_err(KabiPayError::into_graphql)?;
-        let current = crate::services::attendance_day::current_window(&db, tenant_id, clock, chrono::Utc::now())
-            .await.map_err(KabiPayError::into_graphql)?;
+        let current = crate::services::attendance_day::current_window(
+            &db,
+            tenant_id,
+            clock,
+            chrono::Utc::now(),
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
         let (from_date, to_date) =
             self_attendance_date_range(from_date, to_date, current.work_date)?;
         let mut page = attendance_management_service::list_my_attendance(
@@ -252,8 +342,15 @@ impl QueryRoot {
         )
         .await
         .map_err(KabiPayError::into_graphql)?;
-        crate::services::attendance_day_runtime::project_rows(&db, tenant_id, clock, &mut page.rows, chrono::Utc::now())
-            .await.map_err(KabiPayError::into_graphql)?;
+        crate::services::attendance_day_runtime::project_rows(
+            &db,
+            tenant_id,
+            clock,
+            &mut page.rows,
+            chrono::Utc::now(),
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
         Ok(AttendanceConnectionDto {
             edges: page
                 .rows
@@ -319,12 +416,23 @@ impl QueryRoot {
         )
         .await
         .map_err(KabiPayError::into_graphql)?;
-        let clock = TenantBusinessClock::load(ops_db(ctx)?, tenant_id).await.map_err(KabiPayError::into_graphql)?;
+        let clock = TenantBusinessClock::load(ops_db(ctx)?, tenant_id)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
         let now = chrono::Utc::now();
         let mut projected: Vec<_> = page.rows.iter().map(|row| row.attendance.clone()).collect();
-        crate::services::attendance_day_runtime::project_rows(&db, tenant_id, clock, &mut projected, now)
-            .await.map_err(KabiPayError::into_graphql)?;
-        for (row, attendance) in page.rows.iter_mut().zip(projected) { row.attendance = attendance; }
+        crate::services::attendance_day_runtime::project_rows(
+            &db,
+            tenant_id,
+            clock,
+            &mut projected,
+            now,
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
+        for (row, attendance) in page.rows.iter_mut().zip(projected) {
+            row.attendance = attendance;
+        }
         Ok(ManagedAttendanceConnectionDto {
             edges: page
                 .rows
@@ -465,8 +573,17 @@ impl QueryRoot {
             .map_err(KabiPayError::into_graphql)?;
         let date = match work_date {
             Some(date) => date,
-            None => crate::services::attendance_day::current_window(&db, tenant_id, clock, chrono::Utc::now())
-                .await.map_err(KabiPayError::into_graphql)?.work_date,
+            None => {
+                crate::services::attendance_day::current_window(
+                    &db,
+                    tenant_id,
+                    clock,
+                    chrono::Utc::now(),
+                )
+                .await
+                .map_err(KabiPayError::into_graphql)?
+                .work_date
+            }
         };
         let s = attendance_service::punch_day_summary(&db, tenant_id, employee_id, date, clock)
             .await
@@ -488,12 +605,23 @@ impl QueryRoot {
             .await
             .map_err(KabiPayError::into_graphql)?;
         let from = from_date.unwrap_or_else(|| clock.now_date());
-        let employee = if ctx.data_opt::<ClientClaims>().and_then(|claims|claims.employee_id).is_some() {
-            Some(resolve_client_employee_id(ctx,&db,tenant_id).await.map_err(KabiPayError::into_graphql)?)
-        } else { None };
-        let rows = crate::services::employee_holidays::upcoming(&db, tenant_id, employee, from, limit)
-            .await
-            .map_err(KabiPayError::into_graphql)?;
+        let employee = if ctx
+            .data_opt::<ClientClaims>()
+            .and_then(|claims| claims.employee_id)
+            .is_some()
+        {
+            Some(
+                resolve_client_employee_id(ctx, &db, tenant_id)
+                    .await
+                    .map_err(KabiPayError::into_graphql)?,
+            )
+        } else {
+            None
+        };
+        let rows =
+            crate::services::employee_holidays::upcoming(&db, tenant_id, employee, from, limit)
+                .await
+                .map_err(KabiPayError::into_graphql)?;
         Ok(rows
             .into_iter()
             .map(|(h, n)| HolidayEntryDto::from_holiday(h, n))
@@ -527,19 +655,17 @@ impl QueryRoot {
             return Ok(vec![]);
         }
         let rows = attendance_service::list_timesheet_entries(
-            &db,
-            tenant_id,
-            emp,
-            limit,
-            from_date,
-            to_date,
+            &db, tenant_id, emp, limit, from_date, to_date,
         )
-            .await
-            .map_err(KabiPayError::into_graphql)?;
+        .await
+        .map_err(KabiPayError::into_graphql)?;
         Ok(rows.into_iter().map(TimesheetEntryDto::from).collect())
     }
 
-    async fn attendance_adjustment_policy(&self, ctx: &Context<'_>) -> Result<AttendanceAdjustmentPolicyDto> {
+    async fn attendance_adjustment_policy(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<AttendanceAdjustmentPolicyDto> {
         let tenant_id = require_tenant_id(ctx)?;
         attendance_read_scope(ctx)?;
         let db = tenant_db(ctx, tenant_id).await?;
@@ -559,6 +685,7 @@ impl QueryRoot {
             .await
             .map_err(KabiPayError::into_graphql)?;
         Ok(TimesheetLockPolicyDto {
+            project_assignment_mode: p.project_assignment_mode,
             editable_week_span: p.editable_week_span,
             lock_approved_entries: p.lock_approved_entries,
         })
@@ -584,6 +711,57 @@ impl QueryRoot {
             .collect())
     }
 
+    async fn timesheet_project_catalogue(
+        &self,
+        ctx: &Context<'_>,
+        #[graphql(default)] offset: u64,
+        #[graphql(default = 100)] limit: u64,
+    ) -> Result<Vec<TimesheetProjectOptionDto>> {
+        let tenant_id = require_tenant_id(ctx)?;
+        timesheet_read_scope(ctx)?;
+        let db = tenant_db(ctx, tenant_id).await?;
+        let rows = hrms_master_service::list_projects_page(&db, tenant_id, offset, limit)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
+        Ok(rows
+            .into_iter()
+            .map(|m| TimesheetProjectOptionDto {
+                code: m.data_key,
+                name: m.value,
+            })
+            .collect())
+    }
+
+    async fn timesheet_task_catalogue(
+        &self,
+        ctx: &Context<'_>,
+        project_code: String,
+        #[graphql(default)] offset: u64,
+        #[graphql(default = 100)] limit: u64,
+    ) -> Result<Vec<super::types::TimesheetTaskOptionDto>> {
+        let tenant_id = require_tenant_id(ctx)?;
+        timesheet_read_scope(ctx)?;
+        let db = tenant_db(ctx, tenant_id).await?;
+        let rows =
+            hrms_master_service::list_task_rows_for_project(&db, tenant_id, project_code.trim())
+                .await
+                .map_err(KabiPayError::into_graphql)?;
+        let Some(first) = rows.into_iter().next() else {
+            return Ok(vec![]);
+        };
+        let items = crate::services::timesheet_task_catalogue::decode(&first.value)
+            .map_err(KabiPayError::into_graphql)?;
+        let offset = usize::try_from(offset).unwrap_or(usize::MAX);
+        Ok(items
+            .into_iter()
+            .skip(offset)
+            .take(limit.clamp(1, 500) as usize)
+            .map(|item| super::types::TimesheetTaskOptionDto {
+                code: item.code,
+                name: item.name,
+            })
+            .collect())
+    }
     async fn timesheet_task_types(
         &self,
         ctx: &Context<'_>,
@@ -592,15 +770,16 @@ impl QueryRoot {
         let tenant_id = require_tenant_id(ctx)?;
         timesheet_read_scope(ctx)?;
         let db = tenant_db(ctx, tenant_id).await?;
-        let rows = hrms_master_service::list_task_rows_for_project(&db, tenant_id, project_code.trim())
-            .await
-            .map_err(KabiPayError::into_graphql)?;
+        let rows =
+            hrms_master_service::list_task_rows_for_project(&db, tenant_id, project_code.trim())
+                .await
+                .map_err(KabiPayError::into_graphql)?;
         let Some(first) = rows.into_iter().next() else {
             return Ok(vec![]);
         };
-        serde_json::from_str::<Vec<String>>(&first.value).map_err(|e| {
-            KabiPayError::Validation(format!("task types JSON: {e}")).into_graphql()
-        })
+        crate::services::timesheet_task_catalogue::decode(&first.value)
+            .map(|items| items.into_iter().map(|item| item.code).collect())
+            .map_err(KabiPayError::into_graphql)
     }
 
     /// Projects the employee may log hours against (full catalog when no per-employee assignments exist).
@@ -609,6 +788,7 @@ impl QueryRoot {
         &self,
         ctx: &Context<'_>,
         employee_id: Option<ID>,
+        #[graphql(default)] offset: u64,
         #[graphql(default = 100)] limit: u64,
     ) -> Result<Vec<TimesheetProjectOptionDto>> {
         let tenant_id = require_tenant_id(ctx)?;
@@ -632,7 +812,7 @@ impl QueryRoot {
             .into_graphql());
         }
         let rows = timesheet_project_assignment_service::visible_projects_for_employee(
-            &db, tenant_id, target, limit,
+            &db, tenant_id, target, offset, limit,
         )
         .await
         .map_err(KabiPayError::into_graphql)?;
@@ -683,10 +863,11 @@ impl QueryRoot {
         let filt = resolve_employee_scope_filter(&db, tenant_id, scope, viewer)
             .await
             .map_err(KabiPayError::into_graphql)?;
-        let rows =
-            timesheet_batch_service::list_timesheet_week_batches(&db, tenant_id, status, limit, &filt)
-                .await
-                .map_err(KabiPayError::into_graphql)?;
+        let rows = timesheet_batch_service::list_timesheet_week_batches(
+            &db, tenant_id, status, limit, &filt,
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
         Ok(rows.into_iter().map(TimesheetWeekBatchDto::from).collect())
     }
 
@@ -717,10 +898,9 @@ impl QueryRoot {
         attendance_read_scope(ctx)?;
         let db = tenant_db(ctx, tenant_id).await?;
         let cid = parse_uuid(&calendar_id, "calendarId")?;
-        let rows =
-            attendance_service::list_holidays_in_calendar(&db, tenant_id, cid, limit)
-                .await
-                .map_err(KabiPayError::into_graphql)?;
+        let rows = attendance_service::list_holidays_in_calendar(&db, tenant_id, cid, limit)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
         Ok(rows.into_iter().map(HolidayDayDto::from).collect())
     }
 }
@@ -793,15 +973,27 @@ mod tests {
                 assert_eq!(code, Some(async_graphql::Value::from(if scope == Some("ALL") { "INTERNAL_ERROR" } else { "FORBIDDEN" })), "{result:?}");
             }
         }
-        let result = execute_query(claims(PERM_ATTENDANCE_READ, Some("SELF")), "{ attendanceDayWindow { workDate startsAt endsAt timezone boundaryMinutes } }").await;
-        assert_eq!(result.errors[0].extensions.as_ref().and_then(|e| e.get("code")).cloned(), Some(async_graphql::Value::from("INTERNAL_ERROR")));
+        let result = execute_query(
+            claims(PERM_ATTENDANCE_READ, Some("SELF")),
+            "{ attendanceDayWindow { workDate startsAt endsAt timezone boundaryMinutes } }",
+        )
+        .await;
+        assert_eq!(
+            result.errors[0]
+                .extensions
+                .as_ref()
+                .and_then(|e| e.get("code"))
+                .cloned(),
+            Some(async_graphql::Value::from("INTERNAL_ERROR"))
+        );
     }
 
-    fn assert_permission_denied_before_db(
-        response: &async_graphql::Response,
-        permission: &str,
-    ) {
-        assert_eq!(response.errors.len(), 1, "unexpected response: {response:?}");
+    fn assert_permission_denied_before_db(response: &async_graphql::Response, permission: &str) {
+        assert_eq!(
+            response.errors.len(),
+            1,
+            "unexpected response: {response:?}"
+        );
         let message = &response.errors[0].message;
         assert!(
             message.contains(&format!("{permission} permission required")),
@@ -822,10 +1014,7 @@ mod tests {
         ) -> Result<bool> {
             attendance_read_scope(ctx)?;
             let filter = ctx.data::<EmployeeScopeFilter>()?;
-            Ok(filter.allows_employee(parse_uuid(
-                &target_employee_id,
-                "targetEmployeeId",
-            )?))
+            Ok(filter.allows_employee(parse_uuid(&target_employee_id, "targetEmployeeId")?))
         }
 
         async fn timesheet_target_visible(
@@ -835,10 +1024,7 @@ mod tests {
         ) -> Result<bool> {
             timesheet_read_scope(ctx)?;
             let filter = ctx.data::<EmployeeScopeFilter>()?;
-            Ok(filter.allows_employee(parse_uuid(
-                &target_employee_id,
-                "targetEmployeeId",
-            )?))
+            Ok(filter.allows_employee(parse_uuid(&target_employee_id, "targetEmployeeId")?))
         }
 
         async fn timesheet_approval_target_visible(
@@ -848,10 +1034,7 @@ mod tests {
         ) -> Result<bool> {
             timesheet_approval_scope(ctx)?;
             let filter = ctx.data::<EmployeeScopeFilter>()?;
-            Ok(filter.allows_employee(parse_uuid(
-                &target_employee_id,
-                "targetEmployeeId",
-            )?))
+            Ok(filter.allows_employee(parse_uuid(&target_employee_id, "targetEmployeeId")?))
         }
     }
 
@@ -988,11 +1171,7 @@ mod tests {
             let missing = execute_query(claims_without_permissions(), &query).await;
             assert_permission_denied_before_db(&missing, required_permission);
 
-            let sibling = execute_query(
-                claims(sibling_permission, Some("ALL")),
-                &query,
-            )
-            .await;
+            let sibling = execute_query(claims(sibling_permission, Some("ALL")), &query).await;
             assert_permission_denied_before_db(&sibling, required_permission);
         }
     }
@@ -1010,10 +1189,30 @@ mod tests {
 
         for (field, permission) in gates {
             for (wire_scope, filter, target_employee_id, expected) in [
-                ("SELF", EmployeeScopeFilter::EmployeeIds(vec![viewer_id]), viewer_id, true),
-                ("SELF", EmployeeScopeFilter::EmployeeIds(vec![viewer_id]), descendant_id, false),
-                ("TEAM", EmployeeScopeFilter::EmployeeIds(vec![viewer_id, descendant_id]), descendant_id, true),
-                ("TEAM", EmployeeScopeFilter::EmployeeIds(vec![viewer_id, descendant_id]), outside_id, false),
+                (
+                    "SELF",
+                    EmployeeScopeFilter::EmployeeIds(vec![viewer_id]),
+                    viewer_id,
+                    true,
+                ),
+                (
+                    "SELF",
+                    EmployeeScopeFilter::EmployeeIds(vec![viewer_id]),
+                    descendant_id,
+                    false,
+                ),
+                (
+                    "TEAM",
+                    EmployeeScopeFilter::EmployeeIds(vec![viewer_id, descendant_id]),
+                    descendant_id,
+                    true,
+                ),
+                (
+                    "TEAM",
+                    EmployeeScopeFilter::EmployeeIds(vec![viewer_id, descendant_id]),
+                    outside_id,
+                    false,
+                ),
                 ("ALL", EmployeeScopeFilter::Unrestricted, outside_id, true),
             ] {
                 let response = execute_target_scope_query(
@@ -1024,7 +1223,10 @@ mod tests {
                     target_employee_id,
                 )
                 .await;
-                assert!(response.errors.is_empty(), "unexpected response: {response:?}");
+                assert!(
+                    response.errors.is_empty(),
+                    "unexpected response: {response:?}"
+                );
                 assert_eq!(
                     response.data.into_json().expect("valid response data"),
                     json!({field: expected})

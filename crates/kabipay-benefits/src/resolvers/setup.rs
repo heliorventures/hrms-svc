@@ -41,7 +41,7 @@ fn uuid(value: &ID) -> Result<Uuid> {
 #[derive(InputObject)]
 pub struct BenefitTypeInput {
     pub name: String,
-    pub code: String,
+    pub code: Option<String>,
     pub category: Option<String>,
 }
 
@@ -81,58 +81,21 @@ pub async fn save_type(
     if !claims.can_manage_benefits_catalog()
         || claims.explicit_scope_for_permission("benefits:manage") != Some(ScopeType::All)
     {
-        return Err(KabiPayError::Forbidden(
-            "benefits:manage with ALL scope required".into(),
-        )
-        .into_graphql());
+        return Err(
+            KabiPayError::Forbidden("benefits:manage with ALL scope required".into())
+                .into_graphql(),
+        );
     }
     let name = required(&input.name, 255)?;
-    let code = required(&input.code, 50)?.to_ascii_uppercase();
     let category = optional(input.category, 100)?;
     let tenant_id = require_tenant_id(ctx)?;
     let db = tenant_db(ctx, tenant_id).await?;
     let id = id.as_ref().map(uuid).transpose()?;
-    let duplicate = benefit_type::Entity::find()
-        .filter(benefit_type::Column::TenantId.eq(tenant_id))
-        .filter(benefit_type::Column::Code.eq(&code))
-        .one(&db)
+    let row = crate::services::benefit_type_service::save_type(&db, tenant_id, id, name, category)
         .await
-        .map_err(KabiPayError::from)
         .map_err(KabiPayError::into_graphql)?;
-    if duplicate.is_some_and(|row| Some(row.id) != id) {
-        return Err(KabiPayError::Conflict("benefit type code already exists".into()).into_graphql());
-    }
-    let mut model = if let Some(id) = id {
-        benefit_type::Entity::find_by_id(id)
-            .filter(benefit_type::Column::TenantId.eq(tenant_id))
-            .one(&db)
-            .await
-            .map_err(KabiPayError::from)
-            .map_err(KabiPayError::into_graphql)?
-            .ok_or_else(|| invalid("benefit type not found"))?
-            .into_active_model()
-    } else {
-        benefit_type::ActiveModel {
-            id: Set(Uuid::new_v4()),
-            tenant_id: Set(tenant_id),
-            created_at: Set(Utc::now()),
-            ..Default::default()
-        }
-    };
-    model.name = Set(name);
-    model.code = Set(code);
-    model.category = Set(category);
-    model.updated_at = Set(Utc::now());
-    let row = if id.is_some() {
-        model.update(&db).await
-    } else {
-        model.insert(&db).await
-    }
-    .map_err(KabiPayError::from)
-    .map_err(KabiPayError::into_graphql)?;
     Ok(row.into())
 }
-
 pub async fn save_plan(
     ctx: &Context<'_>,
     id: Option<ID>,
@@ -142,10 +105,10 @@ pub async fn save_plan(
     if !claims.can_manage_benefits_catalog()
         || claims.explicit_scope_for_permission("benefits:manage") != Some(ScopeType::All)
     {
-        return Err(KabiPayError::Forbidden(
-            "benefits:manage with ALL scope required".into(),
-        )
-        .into_graphql());
+        return Err(
+            KabiPayError::Forbidden("benefits:manage with ALL scope required".into())
+                .into_graphql(),
+        );
     }
     let name = required(&input.name, 255)?;
     let employer = amount(input.employer_contribution)?;

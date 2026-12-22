@@ -20,6 +20,16 @@ pub fn optional_identifier(value: Option<String>) -> Option<String> {
     })
 }
 
+pub fn configuration_details(value: Option<String>) -> KabiPayResult<Option<String>> {
+    match value {
+        Some(value) if value.chars().count() > 4000 => Err(KabiPayError::Validation(
+            "configurationDetails cannot exceed 4000 characters".into(),
+        )),
+        Some(value) if value.trim().is_empty() => Ok(None),
+        other => Ok(other),
+    }
+}
+
 pub fn validate_purchase_value(value: Option<Decimal>) -> KabiPayResult<Option<Decimal>> {
     if value.is_some_and(|amount| amount.is_sign_negative()) {
         return Err(KabiPayError::Validation(
@@ -51,8 +61,23 @@ mod tests {
 
     #[test]
     fn optional_identifier_converts_blank_to_none() {
-        assert_eq!(optional_identifier(Some(" tag-1 ".into())), Some("tag-1".into()));
+        assert_eq!(
+            optional_identifier(Some(" tag-1 ".into())),
+            Some("tag-1".into())
+        );
         assert_eq!(optional_identifier(Some("   ".into())), None);
+    }
+
+    #[test]
+    fn configuration_preserves_unicode_and_multiline_and_enforces_character_limit() {
+        let text = "  उपकरण\nsecond line  ".to_string();
+        assert_eq!(
+            configuration_details(Some(text.clone())).unwrap(),
+            Some(text)
+        );
+        assert_eq!(configuration_details(Some("  ".into())).unwrap(), None);
+        assert!(configuration_details(Some("界".repeat(4000))).is_ok());
+        assert!(configuration_details(Some("界".repeat(4001))).is_err());
     }
 
     #[test]

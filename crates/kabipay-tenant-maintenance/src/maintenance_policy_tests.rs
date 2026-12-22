@@ -3,9 +3,9 @@ use super::*;
 #[test]
 fn absent_overrides_preserve_all_known_jobs_and_explicit_disable_removes_admission() {
     let default = MaintenancePolicy::parse(r#"{"version":1,"jobs":{}}"#).unwrap();
-    assert_eq!(default.enabled_jobs().len(), 9);
+    assert_eq!(default.enabled_jobs().len(), 12);
     let policy = MaintenancePolicy::parse(r#"{"version":1,"jobs":{"surveys":{"enabled":false},"attendance":{"enabled":true,"reconciliationCron":"0 * * * *"}}}"#).unwrap();
-    assert_eq!(policy.enabled_jobs().len(), 8);
+    assert_eq!(policy.enabled_jobs().len(), 11);
     assert!(!policy.enabled_jobs().contains(&"surveys".to_owned()));
     assert_eq!(
         policy
@@ -43,7 +43,7 @@ fn listing_exposes_only_effective_inventory_and_fixed_execution_bounds() {
     let policy =
         MaintenancePolicy::parse(r#"{"version":1,"jobs":{"surveys":{"enabled":false}}}"#).unwrap();
     let listing = policy.inventory(60, 1000);
-    assert_eq!(listing["jobs"].as_array().unwrap().len(), 9);
+    assert_eq!(listing["jobs"].as_array().unwrap().len(), 12);
     assert_eq!(listing["jobs"][2]["enabled"], false);
     assert_eq!(listing["jobs"][0]["reconciliationSeconds"], 5);
     assert_eq!(listing["bounds"]["leaseSeconds"], 45);

@@ -1,5 +1,5 @@
 //! Typed company administration. Credentials and personal financial data never leave this adapter.
-use crate::services::{employee_service as employees, rbac_admin_service as rbac};
+use crate::services::{employee_code_service as codes, employee_service as employees, rbac_admin_service as rbac};
 use kabipay_common::{KabiPayError, KabiPayResult};
 use kabipay_organization_protocol::{
     AuthorityKind, OrganizationCommand, OrganizationOperation as Op,
@@ -12,6 +12,7 @@ use uuid::Uuid;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct EmployeeCreateInput {
+    #[serde(default)]
     employee_code: String,
     first_name: String,
     last_name: String,
@@ -150,15 +151,21 @@ pub(super) async fn execute(
         }
         Op::EmployeeCreate => {
             let i: EmployeeCreateInput = serde_json::from_value(c.payload.clone())?;
-            nonempty(&i.employee_code, "employee_code")?;
+            codes::require_automatic_code(&i.employee_code)?;
             nonempty(&i.first_name, "first_name")?;
             nonempty(&i.last_name, "last_name")?;
-            employees::create_with_id(
+            codes::lock_allocation(db, tenant).await?;
+            let employee_code = codes::allocate(db, tenant, None).await?;
+            let business_date = p.employee_business_date()?;
+            let decision = crate::services::probation_admission::decide(db, tenant, business_date, i.employment_type.as_deref()).await?;
+            let admission_id = crate::services::probation_admission::record(db, tenant, c.resource_id,
+                crate::services::probation_admission::Actor::Organization { source_user: p.source_user_id, source_tenant: p.source_tenant_id, principal: p.principal_id, command: c.command_id }, &decision).await?;
+            let created = employees::create_with_id(
                 db,
                 tenant,
                 c.resource_id,
                 employees::NewEmployee {
-                    employee_code: i.employee_code,
+                    employee_code,
                     first_name: i.first_name,
                     last_name: i.last_name,
                     date_of_joining: i.date_of_joining,
@@ -166,11 +173,18 @@ pub(super) async fn execute(
                     designation_id: i.designation_id,
                     reporting_manager_id: None,
                     employment_type: i.employment_type,
-                    status: "ACTIVE".into(),
+                    status: if decision.required { "PROBATION" } else { "ACTIVE" }.into(),
                     user_id: None,
                 },
             )
             .await?;
+            if decision.required {
+                crate::services::probation_case::start_admitted(db, tenant, p.local_user_id(), created.id, business_date, decision.policy_id, admission_id).await?;
+            }
+            codes::audit_automatic_allocation(db, tenant, created.id, p.source_user_id,
+                serde_json::json!({"employeeCode": created.employee_code, "source": "organization",
+                    "commandId": c.command_id, "principalId": p.principal_id,
+                    "sourceTenantId": p.source_tenant_id})).await?;
         }
         Op::EmployeeUpdate | Op::EmployeeEmployment => {
             let mut patch = employees::EmployeePatch::default();
@@ -357,6 +371,18 @@ fn authorize_company_admin(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn employee_creation_defaults_to_automatic_code() {
+        let input: EmployeeCreateInput = serde_json::from_value(serde_json::json!({
+            "first_name": "A", "last_name": "B", "date_of_joining": "2020-01-01"
+        })).unwrap();
+        assert!(codes::require_automatic_code(&input.employee_code).is_ok());
+        let input: EmployeeCreateInput = serde_json::from_value(serde_json::json!({
+            "employee_code": "EMP0001", "first_name": "A", "last_name": "B",
+            "date_of_joining": "2020-01-01"
+        })).unwrap();
+        assert!(codes::require_automatic_code(&input.employee_code).is_err());
+    }
     #[test]
     fn employee_commands_cannot_relink_users_or_change_protected_fields() {
         for key in [

@@ -7,17 +7,14 @@ use kabipay_common::client_data_scope::{
     resolve_employee_scope_filter_with_connection, EmployeeScopeFilter,
 };
 use kabipay_common::context::{
-    is_active_employment_status, ClientViewerEmployee, ScopeType, ACTIVE_EMPLOYMENT_STATUSES,
-    PERM_LEAVE_APPROVE,
+    is_active_employment_status, ClientViewerEmployee, ScopeType, PERM_LEAVE_APPROVE,
 };
 use kabipay_common::workflow_approval::{self, WorkflowApprovalAuthority};
 use kabipay_common::workflow_inbox;
 use kabipay_common::{KabiPayError, KabiPayResult};
 use kabipay_db_entities::tenant::d0007_employee_core::employee;
 use kabipay_db_entities::tenant::d0010_time_shift_roster::{holiday, holiday_calendar};
-use kabipay_db_entities::tenant::d0011_leave::{
-    leave_balance, leave_policy, leave_request, leave_type,
-};
+use kabipay_db_entities::tenant::d0011_leave::{leave_balance, leave_request, leave_type};
 use kabipay_db_entities::tenant::d0025_workflow::{
     workflow, workflow_action, workflow_instance, workflow_step,
 };
@@ -30,8 +27,6 @@ use sea_orm::{
 };
 use std::collections::HashSet;
 use uuid::Uuid;
-
-use super::leave_admin;
 
 pub async fn list_types(
     db: &DatabaseConnection,
@@ -72,6 +67,88 @@ pub async fn list_balances_for_employee(
         .map_err(KabiPayError::from)
 }
 
+/// Paid policy accrual is unavailable until the durable confirmation succeeds.
+/// Stored balances are left untouched, including historical and manual values.
+pub(super) fn probation_availability_blocked(
+    classification: &str,
+    status: &str,
+    provenance: &str,
+    confirmation: Option<NaiveDate>,
+    joining: NaiveDate,
+    today: NaiveDate,
+) -> bool {
+    let gated =
+        classification == "REQUIRED" || (classification == "UNKNOWN" && status == "PROBATION");
+    gated
+        && !(provenance == "HR_CONFIRMED"
+            && confirmation.is_some_and(|date| date >= joining && date <= today))
+}
+
+pub async fn probation_blocked_accrual_types<C: ConnectionTrait>(
+    db: &C,
+    tenant: Uuid,
+    employee: Uuid,
+    today: NaiveDate,
+) -> KabiPayResult<HashSet<Uuid>> {
+    let state = db.query_one(Statement::from_sql_and_values(DbBackend::Postgres,
+        "SELECT status,probation_classification,confirmation_provenance,confirmation_date,date_of_joining FROM employee WHERE tenant_id=$1 AND id=$2 AND NOT is_deleted", [tenant.into(),employee.into()])).await?.ok_or_else(|| KabiPayError::NotFound { entity:"employee", id:employee.to_string() })?;
+    let status: String = state.try_get("", "status")?;
+    let classification: String = state.try_get("", "probation_classification")?;
+    let provenance: String = state.try_get("", "confirmation_provenance")?;
+    let confirmation: Option<NaiveDate> = state.try_get("", "confirmation_date")?;
+    let joining: NaiveDate = state.try_get("", "date_of_joining")?;
+    if !probation_availability_blocked(
+        &classification,
+        &status,
+        &provenance,
+        confirmation,
+        joining,
+        today,
+    ) {
+        return Ok(HashSet::new());
+    }
+    let rows = db.query_all(Statement::from_sql_and_values(DbBackend::Postgres,
+        "SELECT DISTINCT lt.id FROM leave_type lt JOIN leave_policy p ON p.tenant_id=lt.tenant_id AND p.leave_type_id=lt.id WHERE lt.tenant_id=$1 AND lt.is_paid AND NOT lt.is_deleted AND UPPER(lt.code) <> 'COMP_OFF' AND (p.annual_entitlement IS NOT NULL OR UPPER(TRIM(COALESCE(p.accrual_frequency,'')))='MONTHLY')", [tenant.into()])).await?;
+    rows.into_iter()
+        .map(|row| row.try_get::<Uuid>("", "id").map_err(KabiPayError::from))
+        .collect()
+}
+
+#[cfg(test)]
+mod probation_availability_tests {
+    use super::*;
+    #[test]
+    fn legacy_active_availability_is_preserved_while_probation_is_gated() {
+        let join = NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
+        let today = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+        assert!(!probation_availability_blocked(
+            "UNKNOWN", "ACTIVE", "UNKNOWN", None, join, today
+        ));
+        assert!(!probation_availability_blocked(
+            "UNKNOWN", "ON_LEAVE", "UNKNOWN", None, join, today
+        ));
+        assert!(probation_availability_blocked(
+            "UNKNOWN",
+            "PROBATION",
+            "UNKNOWN",
+            None,
+            join,
+            today
+        ));
+        assert!(probation_availability_blocked(
+            "REQUIRED", "ACTIVE", "UNKNOWN", None, join, today
+        ));
+        assert!(!probation_availability_blocked(
+            "REQUIRED",
+            "ACTIVE",
+            "HR_CONFIRMED",
+            Some(today),
+            join,
+            today
+        ));
+    }
+}
+
 fn inactive_leave_actor() -> KabiPayError {
     KabiPayError::Forbidden("leave actions require an active employee profile".into())
 }
@@ -88,10 +165,7 @@ async fn resolve_leave_actor_candidate<C: ConnectionTrait + Sync>(
     if let Some(employee_id) = claimed_employee_id {
         query = query.filter(employee::Column::Id.eq(employee_id));
     }
-    let actor = query
-        .one(txn)
-        .await?
-        .ok_or_else(inactive_leave_actor)?;
+    let actor = query.one(txn).await?.ok_or_else(inactive_leave_actor)?;
     if actor.tenant_id != tenant_id
         || actor.user_id != Some(actor_user_id)
         || actor.is_deleted
@@ -182,11 +256,11 @@ async fn lock_and_validate_decision_employees<C: ConnectionTrait + Sync>(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct LeaveBalanceKey {
-    tenant_id: Uuid,
-    employee_id: Uuid,
-    leave_type_id: Uuid,
-    year: i32,
+pub(super) struct LeaveBalanceKey {
+    pub(super) tenant_id: Uuid,
+    pub(super) employee_id: Uuid,
+    pub(super) leave_type_id: Uuid,
+    pub(super) year: i32,
 }
 
 impl LeaveBalanceKey {
@@ -207,7 +281,7 @@ fn leave_balance_for_update_query(key: LeaveBalanceKey) -> sea_orm::Select<leave
         .lock_exclusive()
 }
 
-async fn lock_leave_balance<C: ConnectionTrait + Sync>(
+pub(super) async fn lock_leave_balance<C: ConnectionTrait + Sync>(
     txn: &C,
     key: LeaveBalanceKey,
 ) -> KabiPayResult<Option<leave_balance::Model>> {
@@ -231,10 +305,7 @@ async fn require_locked_leave_balance<C: ConnectionTrait + Sync>(
         .await?
         .ok_or_else(|| KabiPayError::NotFound {
             entity: "leave_balance",
-            id: format!(
-                "{}-{}-{}",
-                key.employee_id, key.leave_type_id, key.year
-            ),
+            id: format!("{}-{}-{}", key.employee_id, key.leave_type_id, key.year),
         })
 }
 
@@ -265,6 +336,18 @@ fn apply_balance_movement(
         return Err(KabiPayError::Validation(
             "leave balance movement must be greater than zero".into(),
         ));
+    }
+    // Cancellation must still release a legacy reservation exactly. New
+    // reservations/approvals require review before fractional history is used.
+    if !matches!(movement, BalanceMovement::Release(_)) {
+        super::day_quantity::require_half_day(days, "leave days")?;
+        for (value, field) in [
+            (current.used, "used days"),
+            (current.pending, "pending days"),
+            (current.available, "available days"),
+        ] {
+            super::day_quantity::require_nonnegative_half_day(value, field)?;
+        }
     }
     match movement {
         BalanceMovement::Reserve(days) if current.available < days => Err(
@@ -345,22 +428,13 @@ pub async fn submit_leave_request(
         ));
     }
 
-    let normalized_half_day_session = normalize_half_day_request(
-        from_date,
-        to_date,
-        is_half_day,
-        half_day_session,
-    )?;
+    let normalized_half_day_session =
+        normalize_half_day_request(from_date, to_date, is_half_day, half_day_session)?;
 
     let txn = db.begin().await?;
-    kabipay_common::working_calendar::lock_calendar(&txn,tenant_id).await?;
-    let actor_candidate = resolve_leave_actor_candidate(
-        &txn,
-        tenant_id,
-        actor_user_id,
-        claimed_employee_id,
-    )
-    .await?;
+    kabipay_common::working_calendar::lock_calendar(&txn, tenant_id).await?;
+    let actor_candidate =
+        resolve_leave_actor_candidate(&txn, tenant_id, actor_user_id, claimed_employee_id).await?;
     let (actor, _) = lock_and_validate_decision_employees(
         &txn,
         tenant_id,
@@ -430,9 +504,24 @@ pub async fn submit_leave_request(
 
     let holiday_dates = tenant_holiday_dates_between(&txn, tenant_id, from_date, to_date).await?;
 
-    let calendar = kabipay_common::working_calendar::load_calendar(&txn,tenant_id,&[employee_id],from_date,to_date).await?;
-    let chargeable_dates = super::leave_working_dates::build_leave_date_units(&calendar,employee_id,from_date,to_date,is_half_day,lt.sandwich_rule,&holiday_dates)?;
-    let days: Decimal = chargeable_dates.iter().map(|(_,units)|*units).sum();
+    let calendar = kabipay_common::working_calendar::load_calendar(
+        &txn,
+        tenant_id,
+        &[employee_id],
+        from_date,
+        to_date,
+    )
+    .await?;
+    let chargeable_dates = super::leave_working_dates::build_leave_date_units(
+        &calendar,
+        employee_id,
+        from_date,
+        to_date,
+        is_half_day,
+        lt.sandwich_rule,
+        &holiday_dates,
+    )?;
+    let days: Decimal = chargeable_dates.iter().map(|(_, units)| *units).sum();
 
     let doc_ref = supporting_document_reference
         .map(|s| s.trim().to_string())
@@ -442,9 +531,11 @@ pub async fn submit_leave_request(
             supporting_document_file_query(tenant_id, actor_user_id, file_id)
                 .one(&txn)
                 .await?
-                .ok_or_else(|| KabiPayError::Validation(
-                    "supporting document is unavailable; choose the file again".into(),
-                ))?,
+                .ok_or_else(|| {
+                    KabiPayError::Validation(
+                        "supporting document is unavailable; choose the file again".into(),
+                    )
+                })?,
         ),
         None => None,
     };
@@ -485,13 +576,34 @@ pub async fn submit_leave_request(
     };
     am_req.insert(&txn).await?;
 
-    super::leave_working_dates::save_leave_date_snapshot(&txn,tenant_id,req_id,employee_id,&calendar,&chargeable_dates).await?;
+    super::leave_working_dates::save_leave_date_snapshot(
+        &txn,
+        tenant_id,
+        req_id,
+        employee_id,
+        &calendar,
+        &chargeable_dates,
+    )
+    .await?;
     let uses_comp_off = crate::services::comp_off::reserve_for_leave(
-        &txn, tenant_id, employee_id, req_id, leave_type_id, business_date, &chargeable_dates,
-    ).await?;
+        &txn,
+        tenant_id,
+        employee_id,
+        req_id,
+        leave_type_id,
+        business_date,
+        &chargeable_dates,
+    )
+    .await?;
     if uses_comp_off {
-        let mut request: leave_request::ActiveModel = leave_request::Entity::find_by_id(req_id).one(&txn).await?.ok_or_else(|| KabiPayError::Internal("inserted leave_request not found".into()))?.into();
-        request.uses_comp_off = Set(true); request.updated_at = Set(now); request.update(&txn).await?;
+        let mut request: leave_request::ActiveModel = leave_request::Entity::find_by_id(req_id)
+            .one(&txn)
+            .await?
+            .ok_or_else(|| KabiPayError::Internal("inserted leave_request not found".into()))?
+            .into();
+        request.uses_comp_off = Set(true);
+        request.updated_at = Set(now);
+        request.update(&txn).await?;
     }
 
     attach_required_leave_workflow(
@@ -505,6 +617,12 @@ pub async fn submit_leave_request(
     .await?;
 
     if lt.is_paid && !uses_comp_off {
+        if probation_blocked_accrual_types(&txn, tenant_id, employee_id, business_date)
+            .await?
+            .contains(&leave_type_id)
+        {
+            return Err(KabiPayError::BusinessRule { code: "LEAVE_AWAITING_PROBATION_CONFIRMATION", message: "This accrued paid leave requires HR to review probation or record successful confirmation.".into() });
+        }
         move_locked_leave_balance(
             &txn,
             LeaveBalanceKey {
@@ -524,8 +642,17 @@ pub async fn submit_leave_request(
         .await?
         .ok_or_else(|| KabiPayError::Internal("inserted leave_request not found".into()))?;
 
-    crate::email_emit::emit_active_step(&txn, metadata, tenant_id, req_id,
-        kabipay_common::important_email::EmailActorRef::LocalUser{user_id:actor_user_id}, now).await?;
+    crate::email_emit::emit_active_step(
+        &txn,
+        metadata,
+        tenant_id,
+        req_id,
+        kabipay_common::important_email::EmailActorRef::LocalUser {
+            user_id: actor_user_id,
+        },
+        now,
+    )
+    .await?;
     txn.commit().await?;
     Ok(model)
 }
@@ -669,11 +796,7 @@ pub async fn resolve_actionable_leave_workflow_step_id(
     {
         return Ok(None);
     }
-    let Some(instance) = actionable_workflow_instance_query(
-        instance_id,
-        tenant_id,
-        request_id,
-    )
+    let Some(instance) = actionable_workflow_instance_query(instance_id, tenant_id, request_id)
         .one(db)
         .await?
     else {
@@ -688,13 +811,10 @@ pub async fn resolve_actionable_leave_workflow_step_id(
     else {
         return Ok(None);
     };
-    let Some(step) = actionable_workflow_step_query(
-        current_step_id,
-        tenant_id,
-        instance.workflow_id,
-    )
-        .one(db)
-        .await?
+    let Some(step) =
+        actionable_workflow_step_query(current_step_id, tenant_id, instance.workflow_id)
+            .one(db)
+            .await?
     else {
         return Ok(None);
     };
@@ -996,11 +1116,7 @@ async fn lock_current_leave_workflow<C: ConnectionTrait + Sync>(
     expected_workflow_step_id: Uuid,
 ) -> KabiPayResult<(workflow_instance::Model, workflow_step::Model)> {
     let instance_id = require_workflow_instance_id(model.workflow_instance_id)?;
-    let instance = workflow_instance_for_decision_query(
-        instance_id,
-        tenant_id,
-        model.id,
-    )
+    let instance = workflow_instance_for_decision_query(instance_id, tenant_id, model.id)
         .one(txn)
         .await?
         .ok_or_else(leave_workflow_not_current)?;
@@ -1014,9 +1130,9 @@ async fn lock_current_leave_workflow<C: ConnectionTrait + Sync>(
         tenant_id,
         instance.workflow_id,
     )
-        .one(txn)
-        .await?
-        .ok_or_else(leave_workflow_not_current)?;
+    .one(txn)
+    .await?
+    .ok_or_else(leave_workflow_not_current)?;
     Ok((instance, step))
 }
 
@@ -1136,13 +1252,9 @@ pub async fn approve_leave_request(
     scope: ScopeType,
 ) -> KabiPayResult<leave_request::Model> {
     let txn = db.begin().await?;
-    let actor_candidate = resolve_leave_actor_candidate(
-        &txn,
-        tenant_id,
-        actor_user_id,
-        claimed_actor_employee_id,
-    )
-    .await?;
+    let actor_candidate =
+        resolve_leave_actor_candidate(&txn, tenant_id, actor_user_id, claimed_actor_employee_id)
+            .await?;
     let candidate_actor = ClientViewerEmployee {
         employee_id: actor_candidate.id,
         department_id: actor_candidate.department_id,
@@ -1171,13 +1283,8 @@ pub async fn approve_leave_request(
         claimed_actor_employee_id,
     )
     .await?;
-    let scope_filter = resolve_employee_scope_filter_with_connection(
-        &txn,
-        tenant_id,
-        scope,
-        Some(actor),
-    )
-    .await?;
+    let scope_filter =
+        resolve_employee_scope_filter_with_connection(&txn, tenant_id, scope, Some(actor)).await?;
     let model = load_scoped_pending_request_in_txn(
         &txn,
         tenant_id,
@@ -1189,7 +1296,7 @@ pub async fn approve_leave_request(
     if model.employee_id != subject.id {
         return Err(pending_leave_decision_unavailable());
     }
-    super::leave_working_dates::validate_saved_request_dates(&txn,tenant_id,&model).await?;
+    super::leave_working_dates::validate_saved_request_dates(&txn, tenant_id, &model).await?;
     let authority = WorkflowApprovalAuthority {
         actor_user_id,
         actor_employee: Some(actor),
@@ -1197,13 +1304,8 @@ pub async fn approve_leave_request(
         permission: PERM_LEAVE_APPROVE,
     };
     let now = Utc::now();
-    let (inst, cur_step) = lock_current_leave_workflow(
-        &txn,
-        tenant_id,
-        &model,
-        expected_workflow_step_id,
-    )
-    .await?;
+    let (inst, cur_step) =
+        lock_current_leave_workflow(&txn, tenant_id, &model, expected_workflow_step_id).await?;
     let inst_id = inst.id;
     let cur_step_id = cur_step.id;
 
@@ -1244,8 +1346,17 @@ pub async fn approve_leave_request(
         am_inst.current_step_id = Set(Some(next.id));
         am_inst.updated_at = Set(now);
         am_inst.update(&txn).await?;
-        crate::email_emit::emit_active_step(&txn, metadata, tenant_id, request_id,
-            kabipay_common::important_email::EmailActorRef::LocalUser{user_id:actor_user_id}, now).await?;
+        crate::email_emit::emit_active_step(
+            &txn,
+            metadata,
+            tenant_id,
+            request_id,
+            kabipay_common::important_email::EmailActorRef::LocalUser {
+                user_id: actor_user_id,
+            },
+            now,
+        )
+        .await?;
         txn.commit().await?;
         return leave_request::Entity::find_by_id(request_id)
             .one(db)
@@ -1261,7 +1372,14 @@ pub async fn approve_leave_request(
     am_inst.update(&txn).await?;
 
     if model.uses_comp_off {
-        crate::services::comp_off::finalize_leave_allocations(&txn, tenant_id, model.id, business_date, true).await?;
+        crate::services::comp_off::finalize_leave_allocations(
+            &txn,
+            tenant_id,
+            model.id,
+            business_date,
+            true,
+        )
+        .await?;
     } else if request_uses_leave_balance(&txn, tenant_id, &model).await? {
         move_locked_leave_balance(
             &txn,
@@ -1286,8 +1404,17 @@ pub async fn approve_leave_request(
     )
     .await?;
 
-    crate::email_emit::emit_outcome(&txn, tenant_id, request_id,
-        kabipay_common::important_email::EmailActorRef::LocalUser{user_id:actor_user_id}, Some(action.id), now).await?;
+    crate::email_emit::emit_outcome(
+        &txn,
+        tenant_id,
+        request_id,
+        kabipay_common::important_email::EmailActorRef::LocalUser {
+            user_id: actor_user_id,
+        },
+        Some(action.id),
+        now,
+    )
+    .await?;
     txn.commit().await?;
     let out = leave_request::Entity::find_by_id(request_id)
         .one(db)
@@ -1309,53 +1436,166 @@ pub async fn approve_leave_request(
 /// verified live authority. Business workflow and balance helpers are shared with
 /// local decisions; foreign principals never become tenant users/employees.
 pub async fn decide_organization_leave(
-    txn:&sea_orm::DatabaseTransaction,
-    metadata:&DatabaseConnection,
-    authority:&kabipay_organization_tenant::VerifiedRuntimeAuthorization,
-    request_id:Uuid,
-    business_date:NaiveDate,
-    input:kabipay_organization_tenant::WorkflowDecision,
-)->KabiPayResult<()> {
-    use kabipay_organization_tenant::{Decision,assert_workflow_actor,unavailable};
-    let tenant_id=authority.tenant_id;
-    let model=leave_request::Entity::find_by_id(request_id)
+    txn: &sea_orm::DatabaseTransaction,
+    metadata: &DatabaseConnection,
+    authority: &kabipay_organization_tenant::VerifiedRuntimeAuthorization,
+    request_id: Uuid,
+    business_date: NaiveDate,
+    input: kabipay_organization_tenant::WorkflowDecision,
+) -> KabiPayResult<()> {
+    use kabipay_organization_tenant::{assert_workflow_actor, unavailable, Decision};
+    let tenant_id = authority.tenant_id;
+    let model = leave_request::Entity::find_by_id(request_id)
         .filter(leave_request::Column::TenantId.eq(tenant_id))
         .filter(leave_request::Column::IsDeleted.eq(false))
         .filter(leave_request::Column::Status.eq(STATUS_PENDING))
-        .lock_exclusive().one(txn).await?.ok_or_else(pending_leave_decision_unavailable)?;
-    if authority.employee_id!=Some(model.employee_id){return Err(unavailable());}
-    super::leave_working_dates::validate_saved_request_dates(txn,tenant_id,&model).await?;
-    let (instance,step)=lock_current_leave_workflow(txn,tenant_id,&model,input.expected_workflow_step_id).await?;
-    assert_workflow_actor(txn,authority,model.employee_id,step.approver_type.as_deref(),step.approver_permission.as_deref()).await?;
-    let now=Utc::now();
-    let email_actor=authority.local_user_id().map(|user_id|kabipay_common::important_email::EmailActorRef::LocalUser{user_id})
-        .unwrap_or(kabipay_common::important_email::EmailActorRef::OrganizationPrincipal{principal_id:authority.principal_id});
-    let approved=matches!(input.decision,Decision::Approve);
-    let action=workflow_action::ActiveModel {
-        id:Set(Uuid::new_v4()),tenant_id:Set(tenant_id),instance_id:Set(instance.id),workflow_step_id:Set(step.id),performed_by:Set(authority.local_user_id()),
-        action:Set(if approved {WF_ACTION_APPROVE}else{WF_ACTION_REJECT}.into()),remarks:Set(input.rejection_reason.clone()),acted_at:Set(now),created_at:Set(now),updated_at:Set(now),
-    }.insert(txn).await?;
+        .lock_exclusive()
+        .one(txn)
+        .await?
+        .ok_or_else(pending_leave_decision_unavailable)?;
+    if authority.employee_id != Some(model.employee_id) {
+        return Err(unavailable());
+    }
+    super::leave_working_dates::validate_saved_request_dates(txn, tenant_id, &model).await?;
+    let (instance, step) =
+        lock_current_leave_workflow(txn, tenant_id, &model, input.expected_workflow_step_id)
+            .await?;
+    assert_workflow_actor(
+        txn,
+        authority,
+        model.employee_id,
+        step.approver_type.as_deref(),
+        step.approver_permission.as_deref(),
+    )
+    .await?;
+    let now = Utc::now();
+    let email_actor = authority
+        .local_user_id()
+        .map(|user_id| kabipay_common::important_email::EmailActorRef::LocalUser { user_id })
+        .unwrap_or(
+            kabipay_common::important_email::EmailActorRef::OrganizationPrincipal {
+                principal_id: authority.principal_id,
+            },
+        );
+    let approved = matches!(input.decision, Decision::Approve);
+    let action = workflow_action::ActiveModel {
+        id: Set(Uuid::new_v4()),
+        tenant_id: Set(tenant_id),
+        instance_id: Set(instance.id),
+        workflow_step_id: Set(step.id),
+        performed_by: Set(authority.local_user_id()),
+        action: Set(if approved {
+            WF_ACTION_APPROVE
+        } else {
+            WF_ACTION_REJECT
+        }
+        .into()),
+        remarks: Set(input.rejection_reason.clone()),
+        acted_at: Set(now),
+        created_at: Set(now),
+        updated_at: Set(now),
+    }
+    .insert(txn)
+    .await?;
     txn.execute(kabipay_organization_tenant::statement("INSERT INTO organization_business_actor(tenant_id,resource_type,resource_id,principal_id,command_id,action) VALUES($1,'workflow_action',$2,$3,$4,$5)",vec![tenant_id.into(),action.id.into(),authority.principal_id.into(),authority.command_id().into(),action.action.into()])).await?;
-    let next=if approved {workflow_step::Entity::find().filter(workflow_step::Column::TenantId.eq(tenant_id)).filter(workflow_step::Column::WorkflowId.eq(instance.workflow_id)).filter(workflow_step::Column::SequenceOrder.gt(step.sequence_order)).order_by_asc(workflow_step::Column::SequenceOrder).lock_exclusive().one(txn).await?}else{None};
-    let mut active:workflow_instance::ActiveModel=instance.into();
-    if let Some(next)=next {
-        active.current_step_id=Set(Some(next.id));active.updated_at=Set(now);active.update(txn).await?;
+    let next = if approved {
+        workflow_step::Entity::find()
+            .filter(workflow_step::Column::TenantId.eq(tenant_id))
+            .filter(workflow_step::Column::WorkflowId.eq(instance.workflow_id))
+            .filter(workflow_step::Column::SequenceOrder.gt(step.sequence_order))
+            .order_by_asc(workflow_step::Column::SequenceOrder)
+            .lock_exclusive()
+            .one(txn)
+            .await?
+    } else {
+        None
+    };
+    let mut active: workflow_instance::ActiveModel = instance.into();
+    if let Some(next) = next {
+        active.current_step_id = Set(Some(next.id));
+        active.updated_at = Set(now);
+        active.update(txn).await?;
         // Workflow progress is part of the versioned leave resource even when
         // the request remains pending for the next approver.
-        let mut request:leave_request::ActiveModel=model.into();request.updated_at=Set(now);request.update(txn).await?;
-        crate::email_emit::emit_active_step_with_aliases(txn,metadata,tenant_id,request_id,email_actor,&authority.actor_target_user_ids,now).await?;
+        let mut request: leave_request::ActiveModel = model.into();
+        request.updated_at = Set(now);
+        request.update(txn).await?;
+        crate::email_emit::emit_active_step_with_aliases(
+            txn,
+            metadata,
+            tenant_id,
+            request_id,
+            email_actor,
+            &authority.actor_target_user_ids,
+            now,
+        )
+        .await?;
         return Ok(());
     }
-    active.status=Set(if approved {WF_STATUS_COMPLETED}else{WF_STATUS_REJECTED}.into());active.current_step_id=Set(None);active.completed_at=Set(Some(now));active.updated_at=Set(now);active.update(txn).await?;
+    active.status = Set(if approved {
+        WF_STATUS_COMPLETED
+    } else {
+        WF_STATUS_REJECTED
+    }
+    .into());
+    active.current_step_id = Set(None);
+    active.completed_at = Set(Some(now));
+    active.updated_at = Set(now);
+    active.update(txn).await?;
     if model.uses_comp_off {
-        crate::services::comp_off::finalize_leave_allocations(txn,tenant_id,model.id,business_date,approved).await?;
-    } else if request_uses_leave_balance(txn,tenant_id,&model).await? {
-        move_locked_leave_balance(txn,LeaveBalanceKey{tenant_id,employee_id:model.employee_id,leave_type_id:model.leave_type_id,year:model.from_date.year()},if approved {BalanceMovement::Approve(model.days_requested)}else{BalanceMovement::Release(model.days_requested)},now).await?;
+        crate::services::comp_off::finalize_leave_allocations(
+            txn,
+            tenant_id,
+            model.id,
+            business_date,
+            approved,
+        )
+        .await?;
+    } else if request_uses_leave_balance(txn, tenant_id, &model).await? {
+        move_locked_leave_balance(
+            txn,
+            LeaveBalanceKey {
+                tenant_id,
+                employee_id: model.employee_id,
+                leave_type_id: model.leave_type_id,
+                year: model.from_date.year(),
+            },
+            if approved {
+                BalanceMovement::Approve(model.days_requested)
+            } else {
+                BalanceMovement::Release(model.days_requested)
+            },
+            now,
+        )
+        .await?;
     }
-    if approved {finalize_leave_approval(txn,tenant_id,&model,authority.local_user_id(),now,request_id).await?;}else{
-        let mut request:leave_request::ActiveModel=model.into();request.status=Set(STATUS_REJECTED.into());request.rejection_reason=Set(input.rejection_reason);request.approved_by=Set(None);request.updated_at=Set(now);request.update(txn).await?;
+    if approved {
+        finalize_leave_approval(
+            txn,
+            tenant_id,
+            &model,
+            authority.local_user_id(),
+            now,
+            request_id,
+        )
+        .await?;
+    } else {
+        let mut request: leave_request::ActiveModel = model.into();
+        request.status = Set(STATUS_REJECTED.into());
+        request.rejection_reason = Set(input.rejection_reason);
+        request.approved_by = Set(None);
+        request.updated_at = Set(now);
+        request.update(txn).await?;
     }
-    crate::email_emit::emit_outcome(txn,tenant_id,request_id,email_actor,Some(action.id),now).await?;
+    crate::email_emit::emit_outcome(
+        txn,
+        tenant_id,
+        request_id,
+        email_actor,
+        Some(action.id),
+        now,
+    )
+    .await?;
     Ok(())
 }
 
@@ -1373,13 +1613,9 @@ pub async fn reject_leave_request(
     rejection_reason: Option<String>,
 ) -> KabiPayResult<leave_request::Model> {
     let txn = db.begin().await?;
-    let actor_candidate = resolve_leave_actor_candidate(
-        &txn,
-        tenant_id,
-        actor_user_id,
-        claimed_actor_employee_id,
-    )
-    .await?;
+    let actor_candidate =
+        resolve_leave_actor_candidate(&txn, tenant_id, actor_user_id, claimed_actor_employee_id)
+            .await?;
     let candidate_actor = ClientViewerEmployee {
         employee_id: actor_candidate.id,
         department_id: actor_candidate.department_id,
@@ -1408,13 +1644,8 @@ pub async fn reject_leave_request(
         claimed_actor_employee_id,
     )
     .await?;
-    let scope_filter = resolve_employee_scope_filter_with_connection(
-        &txn,
-        tenant_id,
-        scope,
-        Some(actor),
-    )
-    .await?;
+    let scope_filter =
+        resolve_employee_scope_filter_with_connection(&txn, tenant_id, scope, Some(actor)).await?;
     let model = load_scoped_pending_request_in_txn(
         &txn,
         tenant_id,
@@ -1433,13 +1664,8 @@ pub async fn reject_leave_request(
         permission: PERM_LEAVE_APPROVE,
     };
     let now = Utc::now();
-    let (inst, step) = lock_current_leave_workflow(
-        &txn,
-        tenant_id,
-        &model,
-        expected_workflow_step_id,
-    )
-    .await?;
+    let (inst, step) =
+        lock_current_leave_workflow(&txn, tenant_id, &model, expected_workflow_step_id).await?;
     workflow_approval::assert_workflow_step_actor(
         &txn,
         tenant_id,
@@ -1470,7 +1696,14 @@ pub async fn reject_leave_request(
     active_instance.update(&txn).await?;
 
     if model.uses_comp_off {
-        crate::services::comp_off::finalize_leave_allocations(&txn, tenant_id, model.id, business_date, false).await?;
+        crate::services::comp_off::finalize_leave_allocations(
+            &txn,
+            tenant_id,
+            model.id,
+            business_date,
+            false,
+        )
+        .await?;
     } else if request_uses_leave_balance(&txn, tenant_id, &model).await? {
         move_locked_leave_balance(
             &txn,
@@ -1497,8 +1730,17 @@ pub async fn reject_leave_request(
         .one(&txn)
         .await?
         .ok_or_else(|| KabiPayError::Internal("updated leave_request not found".into()))?;
-    crate::email_emit::emit_outcome(&txn,tenant_id,request_id,
-        kabipay_common::important_email::EmailActorRef::LocalUser{user_id:actor_user_id},Some(action.id),now).await?;
+    crate::email_emit::emit_outcome(
+        &txn,
+        tenant_id,
+        request_id,
+        kabipay_common::important_email::EmailActorRef::LocalUser {
+            user_id: actor_user_id,
+        },
+        Some(action.id),
+        now,
+    )
+    .await?;
     txn.commit().await?;
     let msg = match &out.rejection_reason {
         Some(s) if !s.is_empty() => format!("Your leave was rejected. Reason: {s}"),
@@ -1519,13 +1761,9 @@ pub async fn cancel_leave_request(
     claimed_actor_employee_id: Option<Uuid>,
 ) -> KabiPayResult<leave_request::Model> {
     let txn = db.begin().await?;
-    let actor_candidate = resolve_leave_actor_candidate(
-        &txn,
-        tenant_id,
-        actor_user_id,
-        claimed_actor_employee_id,
-    )
-    .await?;
+    let actor_candidate =
+        resolve_leave_actor_candidate(&txn, tenant_id, actor_user_id, claimed_actor_employee_id)
+            .await?;
     let (actor, _) = lock_and_validate_decision_employees(
         &txn,
         tenant_id,
@@ -1535,7 +1773,13 @@ pub async fn cancel_leave_request(
         claimed_actor_employee_id,
     )
     .await?;
-    let model = leave_request::Entity::find_by_id(request_id).filter(leave_request::Column::TenantId.eq(tenant_id)).filter(leave_request::Column::EmployeeId.eq(actor.employee_id)).filter(leave_request::Column::IsDeleted.eq(false)).filter(leave_request::Column::Status.eq(STATUS_PENDING)).lock_exclusive().one(&txn)
+    let model = leave_request::Entity::find_by_id(request_id)
+        .filter(leave_request::Column::TenantId.eq(tenant_id))
+        .filter(leave_request::Column::EmployeeId.eq(actor.employee_id))
+        .filter(leave_request::Column::IsDeleted.eq(false))
+        .filter(leave_request::Column::Status.eq(STATUS_PENDING))
+        .lock_exclusive()
+        .one(&txn)
         .await?
         .ok_or_else(pending_leave_decision_unavailable)?;
     let now = Utc::now();
@@ -1557,7 +1801,14 @@ pub async fn cancel_leave_request(
     active_instance.update(&txn).await?;
 
     if model.uses_comp_off {
-        crate::services::comp_off::finalize_leave_allocations(&txn, tenant_id, model.id, business_date, false).await?;
+        crate::services::comp_off::finalize_leave_allocations(
+            &txn,
+            tenant_id,
+            model.id,
+            business_date,
+            false,
+        )
+        .await?;
     } else if request_uses_leave_balance(&txn, tenant_id, &model).await? {
         move_locked_leave_balance(
             &txn,
@@ -1584,8 +1835,17 @@ pub async fn cancel_leave_request(
         .one(&txn)
         .await?
         .ok_or_else(|| KabiPayError::Internal("updated leave_request not found".into()))?;
-    crate::email_emit::emit_outcome(&txn,tenant_id,request_id,
-        kabipay_common::important_email::EmailActorRef::LocalUser{user_id:actor_user_id},None,now).await?;
+    crate::email_emit::emit_outcome(
+        &txn,
+        tenant_id,
+        request_id,
+        kabipay_common::important_email::EmailActorRef::LocalUser {
+            user_id: actor_user_id,
+        },
+        None,
+        now,
+    )
+    .await?;
     txn.commit().await?;
     leave_notify_employee(
         db,
@@ -1616,9 +1876,9 @@ async fn load_scoped_pending_request_in_txn<C: ConnectionTrait + Sync>(
         actor_employee_id,
         allowed_employee_ids,
     )
-        .one(txn)
-        .await?
-        .ok_or_else(pending_leave_decision_unavailable)
+    .one(txn)
+    .await?
+    .ok_or_else(pending_leave_decision_unavailable)
 }
 
 /// Cancel an approved future comp-off leave as an HR administrator.
@@ -1633,28 +1893,60 @@ pub async fn cancel_approved_comp_off_leave(
     let candidate = leave_request::Entity::find_by_id(request_id)
         .filter(leave_request::Column::TenantId.eq(tenant_id))
         .filter(leave_request::Column::IsDeleted.eq(false))
-        .one(db).await?
-        .ok_or_else(|| KabiPayError::NotFound { entity: "leave_request", id: request_id.to_string() })?;
+        .one(db)
+        .await?
+        .ok_or_else(|| KabiPayError::NotFound {
+            entity: "leave_request",
+            id: request_id.to_string(),
+        })?;
     let txn = db.begin().await?;
     employee::Entity::find_by_id(candidate.employee_id)
         .filter(employee::Column::TenantId.eq(tenant_id))
         .filter(employee::Column::IsDeleted.eq(false))
-        .lock_exclusive().one(&txn).await?
-        .ok_or_else(|| KabiPayError::NotFound { entity: "employee", id: candidate.employee_id.to_string() })?;
+        .lock_exclusive()
+        .one(&txn)
+        .await?
+        .ok_or_else(|| KabiPayError::NotFound {
+            entity: "employee",
+            id: candidate.employee_id.to_string(),
+        })?;
     let model = leave_request::Entity::find_by_id(request_id)
         .filter(leave_request::Column::TenantId.eq(tenant_id))
         .filter(leave_request::Column::EmployeeId.eq(candidate.employee_id))
         .filter(leave_request::Column::IsDeleted.eq(false))
         .filter(leave_request::Column::Status.eq(STATUS_APPROVED))
         .filter(leave_request::Column::UsesCompOff.eq(true))
-        .lock_exclusive().one(&txn).await?
-        .ok_or_else(|| KabiPayError::BusinessRule { code: "COMP_OFF_CANCEL_UNAVAILABLE", message: "Only approved comp-off leave can be cancelled by HR.".into() })?;
-    let policy = crate::services::comp_off::resolved_policy(&txn, tenant_id, model.employee_id).await?
-        .ok_or_else(|| KabiPayError::BusinessRule { code: "COMP_OFF_CANCEL_DISABLED", message: "Approved comp-off leave cancellation is not enabled.".into() })?;
-    if !crate::services::comp_off::approved_cancellation_allowed(policy.allow_approved_leave_cancellation, model.from_date, business_date) {
-        return Err(KabiPayError::BusinessRule { code: "COMP_OFF_CANCEL_DISABLED", message: "HR has not enabled cancellation of this approved future comp-off leave.".into() });
+        .lock_exclusive()
+        .one(&txn)
+        .await?
+        .ok_or_else(|| KabiPayError::BusinessRule {
+            code: "COMP_OFF_CANCEL_UNAVAILABLE",
+            message: "Only approved comp-off leave can be cancelled by HR.".into(),
+        })?;
+    let policy = crate::services::comp_off::resolved_policy(&txn, tenant_id, model.employee_id)
+        .await?
+        .ok_or_else(|| KabiPayError::BusinessRule {
+            code: "COMP_OFF_CANCEL_DISABLED",
+            message: "Approved comp-off leave cancellation is not enabled.".into(),
+        })?;
+    if !crate::services::comp_off::approved_cancellation_allowed(
+        policy.allow_approved_leave_cancellation,
+        model.from_date,
+        business_date,
+    ) {
+        return Err(KabiPayError::BusinessRule {
+            code: "COMP_OFF_CANCEL_DISABLED",
+            message: "HR has not enabled cancellation of this approved future comp-off leave."
+                .into(),
+        });
     }
-    crate::services::comp_off::cancel_used_leave_allocations(&txn, tenant_id, model.id, business_date).await?;
+    crate::services::comp_off::cancel_used_leave_allocations(
+        &txn,
+        tenant_id,
+        model.id,
+        business_date,
+    )
+    .await?;
     let now = Utc::now();
     let mut active: leave_request::ActiveModel = model.into();
     active.status = Set(STATUS_CANCELLED.into());
@@ -1682,10 +1974,26 @@ pub async fn cancel_approved_comp_off_leave(
         },
     )
     .await?;
-    crate::email_emit::emit_outcome(&txn,tenant_id,request_id,
-        kabipay_common::important_email::EmailActorRef::LocalUser{user_id:actor_user_id},None,now).await?;
+    crate::email_emit::emit_outcome(
+        &txn,
+        tenant_id,
+        request_id,
+        kabipay_common::important_email::EmailActorRef::LocalUser {
+            user_id: actor_user_id,
+        },
+        None,
+        now,
+    )
+    .await?;
     txn.commit().await?;
-    leave_notify_employee(db, tenant_id, out.employee_id, "Approved comp-off leave cancelled", "HR cancelled your approved future comp-off leave.").await;
+    leave_notify_employee(
+        db,
+        tenant_id,
+        out.employee_id,
+        "Approved comp-off leave cancelled",
+        "HR cancelled your approved future comp-off leave.",
+    )
+    .await;
     Ok(out)
 }
 
@@ -1718,6 +2026,14 @@ fn balance_days_from_components(
     used: Decimal,
     pending: Decimal,
 ) -> KabiPayResult<Decimal> {
+    for (value, field) in [
+        (entitled, "entitled days"),
+        (carried, "carried days"),
+        (used, "used days"),
+        (pending, "pending days"),
+    ] {
+        super::day_quantity::require_nonnegative_half_day(value, field)?;
+    }
     let available = entitled + carried - used - pending;
     if available < Decimal::ZERO {
         return Err(KabiPayError::Validation(
@@ -1727,6 +2043,17 @@ fn balance_days_from_components(
     }
     Ok(available)
 }
+
+fn balance_after_encashment(entitled:Decimal,carried:Decimal,used:Decimal,pending:Decimal,encashed:Decimal)->KabiPayResult<Decimal>{
+    super::day_quantity::require_nonnegative_half_day(encashed,"encashed days")?;
+    balance_days_from_components(entitled,carried,used,pending)?.checked_sub(encashed)
+        .filter(|value|*value>=Decimal::ZERO)
+        .ok_or_else(||KabiPayError::Validation("recorded encashment exceeds the remaining leave entitlement".into()))
+}
+
+#[cfg(test)]
+#[path = "day_quantity_tests.rs"]
+mod day_quantity_tests;
 
 async fn validate_balance_references<C: ConnectionTrait + Sync>(
     txn: &C,
@@ -1764,13 +2091,8 @@ async fn set_locked_leave_balance<C: ConnectionTrait + Sync>(
     carried_forward_days: Decimal,
     now: chrono::DateTime<Utc>,
 ) -> KabiPayResult<leave_balance::Model> {
-    let balance_days = balance_days_from_components(
-        entitled_days,
-        carried_forward_days,
-        used_days,
-        pending_days,
-    )?;
     if let Some(row) = lock_leave_balance(txn, key).await? {
+        let balance_days=balance_after_encashment(entitled_days,carried_forward_days,used_days,pending_days,row.encashed_days)?;
         let mut active: leave_balance::ActiveModel = row.into();
         active.entitled_days = Set(entitled_days);
         active.used_days = Set(used_days);
@@ -1780,6 +2102,7 @@ async fn set_locked_leave_balance<C: ConnectionTrait + Sync>(
         active.updated_at = Set(now);
         return active.update(txn).await.map_err(KabiPayError::from);
     }
+    let balance_days=balance_days_from_components(entitled_days,carried_forward_days,used_days,pending_days)?;
     leave_balance::ActiveModel {
         id: Set(Uuid::new_v4()),
         tenant_id: Set(key.tenant_id),
@@ -1789,6 +2112,7 @@ async fn set_locked_leave_balance<C: ConnectionTrait + Sync>(
         entitled_days: Set(entitled_days),
         used_days: Set(used_days),
         pending_days: Set(pending_days),
+        encashed_days: Set(Decimal::ZERO),
         carried_forward_days: Set(carried_forward_days),
         balance_days: Set(balance_days),
         created_at: Set(now),
@@ -1839,6 +2163,7 @@ pub async fn adjust_leave_balance_entitlement(
     year: i32,
     entitled_delta: Decimal,
 ) -> KabiPayResult<leave_balance::Model> {
+    super::day_quantity::require_half_day(entitled_delta, "entitlement adjustment days")?;
     let txn = db.begin().await?;
     let key = LeaveBalanceKey {
         tenant_id,
@@ -1853,11 +2178,12 @@ pub async fn adjust_leave_balance_entitlement(
             "entitled_days cannot go negative".into(),
         ));
     }
-    let balance = balance_days_from_components(
+    let balance = balance_after_encashment(
         entitled,
         row.carried_forward_days,
         row.used_days,
         row.pending_days,
+        row.encashed_days,
     )?;
     let mut active: leave_balance::ActiveModel = row.into();
     active.entitled_days = Set(entitled);
@@ -1868,114 +2194,14 @@ pub async fn adjust_leave_balance_entitlement(
     Ok(model)
 }
 
-pub async fn provision_leave_balances_from_policies(
-    db: &DatabaseConnection,
-    tenant_id: Uuid,
-    year: i32,
-) -> KabiPayResult<u32> {
-    let txn = db.begin().await?;
-    let policies = leave_policy::Entity::find()
-        .filter(leave_policy::Column::TenantId.eq(tenant_id))
-        .order_by_asc(leave_policy::Column::LeaveTypeId)
-        .order_by_asc(leave_policy::Column::Id)
-        .limit(500)
-        .all(&txn)
-        .await?;
-    let mut seen_types = HashSet::new();
-    let policies: Vec<_> = policies
-        .into_iter()
-        .filter(|policy| seen_types.insert(policy.leave_type_id))
-        .collect();
-    let employees = employees_for_leave_provisioning_query(tenant_id)
-        .all(&txn)
-        .await?;
-    let now = Utc::now();
-    let as_of = now.date_naive();
-    let mut touched = 0_u32;
-    for employee in employees {
-        for policy in &policies {
-            if let Some(applicable_to) = policy.applicable_to.as_deref() {
-                let applicable_to = applicable_to.trim().to_ascii_uppercase();
-                if !applicable_to.is_empty() && applicable_to != "ALL" && applicable_to != "*" {
-                    continue;
-                }
-            }
-            let Some(entitled) = leave_admin::entitled_days_from_policy_as_of(
-                policy,
-                Some(employee.date_of_joining),
-                year,
-                as_of,
-            ) else {
-                continue;
-            };
-            if entitled <= Decimal::ZERO {
-                continue;
-            }
-            let key = LeaveBalanceKey {
-                tenant_id,
-                employee_id: employee.id,
-                leave_type_id: policy.leave_type_id,
-                year,
-            };
-            let existing = lock_leave_balance(&txn, key).await?;
-            let (used, pending, carried) = existing
-                .as_ref()
-                .map(|row| {
-                    (
-                        row.used_days,
-                        row.pending_days,
-                        row.carried_forward_days,
-                    )
-                })
-                .unwrap_or((Decimal::ZERO, Decimal::ZERO, Decimal::ZERO));
-            let expected_balance =
-                balance_days_from_components(entitled, carried, used, pending)?;
-            if existing.as_ref().is_some_and(|row| {
-                row.entitled_days == entitled && row.balance_days == expected_balance
-            }) {
-                continue;
-            }
-            if let Some(row) = existing {
-                let mut active: leave_balance::ActiveModel = row.into();
-                active.entitled_days = Set(entitled);
-                active.balance_days = Set(expected_balance);
-                active.updated_at = Set(now);
-                active.update(&txn).await?;
-            } else {
-                leave_balance::ActiveModel {
-                    id: Set(Uuid::new_v4()),
-                    tenant_id: Set(tenant_id),
-                    employee_id: Set(employee.id),
-                    leave_type_id: Set(policy.leave_type_id),
-                    year: Set(year),
-                    entitled_days: Set(entitled),
-                    used_days: Set(Decimal::ZERO),
-                    pending_days: Set(Decimal::ZERO),
-                    carried_forward_days: Set(Decimal::ZERO),
-                    balance_days: Set(expected_balance),
-                    created_at: Set(now),
-                    updated_at: Set(now),
-                }
-                .insert(&txn)
-                .await?;
-            }
-            touched += 1;
-        }
-    }
-    txn.commit().await?;
-    Ok(touched)
-}
-
-fn employees_for_leave_provisioning_query(
-    tenant_id: Uuid,
-) -> sea_orm::Select<employee::Entity> {
+#[cfg(test)]
+fn employees_for_leave_provisioning_query(tenant_id: Uuid) -> sea_orm::Select<employee::Entity> {
     employee::Entity::find()
         .filter(employee::Column::TenantId.eq(tenant_id))
         .filter(employee::Column::IsDeleted.eq(false))
         .filter(
-            employee::Column::Status.is_in(
-                ACTIVE_EMPLOYMENT_STATUSES.map(str::to_owned),
-            ),
+            employee::Column::Status
+                .is_in(kabipay_common::context::ACTIVE_EMPLOYMENT_STATUSES.map(str::to_owned)),
         )
         .order_by_asc(employee::Column::Id)
 }
@@ -2118,20 +2344,40 @@ fn compute_requested_days(
     Ok(Decimal::from(count))
 }
 
-fn requested_date_units(from_date: NaiveDate, to_date: NaiveDate, is_half_day: bool, sandwich_rule: bool, holidays: &HashSet<NaiveDate>) -> KabiPayResult<Vec<(NaiveDate, Decimal)>> {
-    if is_half_day { return Ok(vec![(from_date, Decimal::new(5, 1))]); }
-    let mut dates = Vec::new(); let mut current = from_date;
-    while current <= to_date { let weekday=current.weekday(); if sandwich_rule || (weekday != Weekday::Sat && weekday != Weekday::Sun && !holidays.contains(&current)) { dates.push((current,Decimal::ONE)); } current += Duration::days(1); }
-    if dates.is_empty() { return Err(KabiPayError::Validation("no chargeable working days in this date range".into())); } Ok(dates)
+fn requested_date_units(
+    from_date: NaiveDate,
+    to_date: NaiveDate,
+    is_half_day: bool,
+    sandwich_rule: bool,
+    holidays: &HashSet<NaiveDate>,
+) -> KabiPayResult<Vec<(NaiveDate, Decimal)>> {
+    if is_half_day {
+        return Ok(vec![(from_date, Decimal::new(5, 1))]);
+    }
+    let mut dates = Vec::new();
+    let mut current = from_date;
+    while current <= to_date {
+        let weekday = current.weekday();
+        if sandwich_rule
+            || (weekday != Weekday::Sat && weekday != Weekday::Sun && !holidays.contains(&current))
+        {
+            dates.push((current, Decimal::ONE));
+        }
+        current += Duration::days(1);
+    }
+    if dates.is_empty() {
+        return Err(KabiPayError::Validation(
+            "no chargeable working days in this date range".into(),
+        ));
+    }
+    Ok(dates)
 }
 
 #[cfg(test)]
 mod decision_authorization_tests {
     use super::*;
     use sea_orm::entity::prelude::async_trait;
-    use sea_orm::{
-        Database, DbErr, ProxyDatabaseTrait, ProxyExecResult, ProxyRow, QueryTrait,
-    };
+    use sea_orm::{Database, DbErr, ProxyDatabaseTrait, ProxyExecResult, ProxyRow, QueryTrait};
     use std::collections::BTreeMap;
     use std::sync::{Arc, Mutex};
 
@@ -2192,8 +2438,8 @@ mod decision_authorization_tests {
             actor_id,
             Some(vec![subject_id]),
         )
-            .build(DbBackend::Postgres)
-            .to_string();
+        .build(DbBackend::Postgres)
+        .to_string();
 
         assert!(sql.contains("\"id\" = '7cb9cb55-7ab4-4e20-a084-924b0a2cbb91'"));
         assert!(sql.contains("\"tenant_id\" = 'e6d4fc13-feb8-52a0-93bd-f66c795969b1'"));
@@ -2267,14 +2513,10 @@ mod decision_authorization_tests {
         assert!(matches!(all, EmployeeScopeFilter::Unrestricted));
         assert_eq!(statements.lock().expect("statement recorder").len(), 1);
 
-        let missing_manager = resolve_employee_scope_filter_with_connection(
-            &db,
-            tenant_id,
-            ScopeType::Team,
-            None,
-        )
-        .await
-        .expect("missing manager identity fails closed");
+        let missing_manager =
+            resolve_employee_scope_filter_with_connection(&db, tenant_id, ScopeType::Team, None)
+                .await
+                .expect("missing manager identity fails closed");
         assert!(matches!(missing_manager, EmployeeScopeFilter::Empty));
         assert_eq!(statements.lock().expect("statement recorder").len(), 1);
     }
@@ -2333,7 +2575,10 @@ mod decision_authorization_tests {
             ("designation_id".into(), model.designation_id.into()),
             ("cost_center_id".into(), model.cost_center_id.into()),
             ("location_id".into(), model.location_id.into()),
-            ("reporting_manager_id".into(), model.reporting_manager_id.into()),
+            (
+                "reporting_manager_id".into(),
+                model.reporting_manager_id.into(),
+            ),
             ("employee_code".into(), model.employee_code.clone().into()),
             ("first_name".into(), model.first_name.clone().into()),
             ("last_name".into(), model.last_name.clone().into()),
@@ -2341,17 +2586,35 @@ mod decision_authorization_tests {
             ("gender".into(), model.gender.clone().into()),
             ("blood_group".into(), model.blood_group.clone().into()),
             ("nationality".into(), model.nationality.clone().into()),
-            ("employment_type".into(), model.employment_type.clone().into()),
+            (
+                "employment_type".into(),
+                model.employment_type.clone().into(),
+            ),
             ("status".into(), model.status.clone().into()),
             ("date_of_joining".into(), model.date_of_joining.into()),
             ("probation_end_date".into(), model.probation_end_date.into()),
             ("notice_period_days".into(), model.notice_period_days.into()),
-            ("emergency_contact_name".into(), model.emergency_contact_name.clone().into()),
-            ("emergency_contact_phone".into(), model.emergency_contact_phone.clone().into()),
-            ("emergency_contact_relation".into(), model.emergency_contact_relation.clone().into()),
+            (
+                "emergency_contact_name".into(),
+                model.emergency_contact_name.clone().into(),
+            ),
+            (
+                "emergency_contact_phone".into(),
+                model.emergency_contact_phone.clone().into(),
+            ),
+            (
+                "emergency_contact_relation".into(),
+                model.emergency_contact_relation.clone().into(),
+            ),
             ("personal_phone".into(), model.personal_phone.clone().into()),
-            ("current_address".into(), model.current_address.clone().into()),
-            ("permanent_address".into(), model.permanent_address.clone().into()),
+            (
+                "current_address".into(),
+                model.current_address.clone().into(),
+            ),
+            (
+                "permanent_address".into(),
+                model.permanent_address.clone().into(),
+            ),
             ("uan_number".into(), model.uan_number.clone().into()),
             ("esic_number".into(), model.esic_number.clone().into()),
             ("is_deleted".into(), model.is_deleted.into()),
@@ -2371,29 +2634,30 @@ mod decision_authorization_tests {
         let (inactive_db, inactive_statements) =
             proxy_connection(vec![employee_proxy_row(&inactive)]).await;
 
-        let inactive_error = resolve_leave_actor_candidate(
-            &inactive_db,
-            tenant_id,
-            actor_user_id,
-            Some(actor_id),
-        )
-        .await
-        .expect_err("inactive actor must fail immediately after actor lookup");
+        let inactive_error =
+            resolve_leave_actor_candidate(&inactive_db, tenant_id, actor_user_id, Some(actor_id))
+                .await
+                .expect_err("inactive actor must fail immediately after actor lookup");
 
         let (missing_db, missing_statements) = proxy_connection(Vec::new()).await;
-        let missing_error = resolve_leave_actor_candidate(
-            &missing_db,
-            tenant_id,
-            actor_user_id,
-            Some(actor_id),
-        )
-        .await
-        .expect_err("missing actor must fail at the same boundary");
+        let missing_error =
+            resolve_leave_actor_candidate(&missing_db, tenant_id, actor_user_id, Some(actor_id))
+                .await
+                .expect_err("missing actor must fail at the same boundary");
 
         assert_eq!(inactive_error.code(), missing_error.code());
         assert_eq!(inactive_error.code(), "FORBIDDEN");
-        assert_eq!(inactive_statements.lock().expect("statement recorder").len(), 1);
-        assert_eq!(missing_statements.lock().expect("statement recorder").len(), 1);
+        assert_eq!(
+            inactive_statements
+                .lock()
+                .expect("statement recorder")
+                .len(),
+            1
+        );
+        assert_eq!(
+            missing_statements.lock().expect("statement recorder").len(),
+            1
+        );
     }
 
     #[test]
@@ -2480,22 +2744,16 @@ mod decision_authorization_tests {
             pending: Decimal::ZERO,
             available: Decimal::new(30, 1),
         };
-        let after_first = apply_balance_movement(
-            initial,
-            BalanceMovement::Reserve(Decimal::new(20, 1)),
-        )
-        .expect("first reservation");
-        let second = apply_balance_movement(
-            after_first,
-            BalanceMovement::Reserve(Decimal::new(20, 1)),
-        )
-        .expect_err("the second serialized request exceeds the remaining balance");
+        let after_first =
+            apply_balance_movement(initial, BalanceMovement::Reserve(Decimal::new(20, 1)))
+                .expect("first reservation");
+        let second =
+            apply_balance_movement(after_first, BalanceMovement::Reserve(Decimal::new(20, 1)))
+                .expect_err("the second serialized request exceeds the remaining balance");
         assert_eq!(second.code(), "VALIDATION_ERROR");
-        let approved = apply_balance_movement(
-            after_first,
-            BalanceMovement::Approve(Decimal::new(20, 1)),
-        )
-        .expect("final approval consumes the full reservation");
+        let approved =
+            apply_balance_movement(after_first, BalanceMovement::Approve(Decimal::new(20, 1)))
+                .expect("final approval consumes the full reservation");
         assert_eq!(approved.used, Decimal::new(20, 1));
         assert_eq!(approved.pending, Decimal::ZERO);
         assert_eq!(approved.available, Decimal::new(10, 1));
@@ -2519,24 +2777,16 @@ mod decision_authorization_tests {
         let instance_id = Uuid::new_v4();
         let workflow_id = Uuid::new_v4();
         let expected_step_id = Uuid::new_v4();
-        let instance_sql = workflow_instance_for_decision_query(
-            instance_id,
-            tenant_id,
-            request_id,
-        )
-        .build(DbBackend::Postgres)
-        .to_string();
+        let instance_sql = workflow_instance_for_decision_query(instance_id, tenant_id, request_id)
+            .build(DbBackend::Postgres)
+            .to_string();
         assert!(instance_sql.contains("\"entity_type\" = 'LEAVE_REQUEST'"));
         assert!(instance_sql.contains(&request_id.to_string()));
         assert!(instance_sql.contains("\"status\" = 'IN_PROGRESS'"));
         assert!(instance_sql.ends_with("FOR UPDATE"));
-        let step_sql = workflow_step_for_decision_query(
-            expected_step_id,
-            tenant_id,
-            workflow_id,
-        )
-        .build(DbBackend::Postgres)
-        .to_string();
+        let step_sql = workflow_step_for_decision_query(expected_step_id, tenant_id, workflow_id)
+            .build(DbBackend::Postgres)
+            .to_string();
         assert!(step_sql.contains(&workflow_id.to_string()));
         assert!(step_sql.ends_with("FOR UPDATE"));
         let workflow_sql = workflow_for_decision_query(workflow_id, tenant_id)
@@ -2636,13 +2886,9 @@ mod decision_authorization_tests {
         let instance_id = Uuid::new_v4();
         let workflow_id = Uuid::new_v4();
         let step_id = Uuid::new_v4();
-        let instance_sql = actionable_workflow_instance_query(
-            instance_id,
-            tenant_id,
-            request_id,
-        )
-        .build(DbBackend::Postgres)
-        .to_string();
+        let instance_sql = actionable_workflow_instance_query(instance_id, tenant_id, request_id)
+            .build(DbBackend::Postgres)
+            .to_string();
         assert!(instance_sql.contains(&request_id.to_string()));
         assert!(instance_sql.contains("\"entity_type\" = 'LEAVE_REQUEST'"));
         assert!(instance_sql.contains("\"status\" = 'IN_PROGRESS'"));
@@ -2663,5 +2909,4 @@ mod decision_authorization_tests {
         let error = pending_leave_decision_unavailable();
         assert_eq!(error.code(), "LEAVE_REQUEST_NOT_PENDING");
     }
-
 }

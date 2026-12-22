@@ -1,7 +1,7 @@
 //! Preserve legacy IDs and generic other recoveries; never invent Loan allocations.
 use super::{coordination::financial_error, draft, source};
 use kabipay_common::{
-    context::ClientClaims, finance_contract::ExitSubject, KabiPayError, KabiPayResult,
+    KabiPayError, KabiPayResult, context::ClientClaims, finance_contract::ExitSubject,
 };
 use kabipay_db_entities::tenant::d0017_onboarding_offboarding::fnf_settlement;
 use rust_decimal::Decimal;
@@ -29,6 +29,21 @@ fn amount(value: &Option<String>) -> KabiPayResult<Option<Decimal>> {
 }
 
 pub async fn save(
+    _db: &DatabaseConnection,
+    _tenant: Uuid,
+    _claims: &ClientClaims,
+    _entitlements: &kabipay_common::entitlements::Entitlements,
+    _subject: &ExitSubject,
+    _leave: &Option<String>,
+    _gratuity: &Option<String>,
+    _bonus: &Option<String>,
+    _other: &Option<String>,
+) -> KabiPayResult<fnf_settlement::Model> {
+    Err(KabiPayError::Validation("Existing settlement figures remain available for reconciliation. Prepare an authoritative FNF statement with independently approved source valuations.".into()))
+}
+
+#[allow(dead_code)]
+async fn save_legacy(
     db: &DatabaseConnection,
     tenant: Uuid,
     claims: &ClientClaims,

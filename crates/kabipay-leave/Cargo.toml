@@ -11,6 +11,10 @@ name = "kabipay-leave"
 path = "src/main.rs"
 
 [dependencies]
+kabipay-payables = { path = "../kabipay-payables" }
+sha2.workspace = true
+hex.workspace = true
+kabipay-attendance = {path="../kabipay-attendance"}
 kabipay-organization-tenant = {path="../kabipay-organization-tenant"}
 kabipay-organization-protocol = {path="../kabipay-organization-protocol"}
 kabipay-common.workspace = true

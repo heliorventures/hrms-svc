@@ -9,8 +9,8 @@ use kabipay_common::{
         PERM_TIMESHEET_MANAGE, PERM_TIMESHEET_WRITE,
     },
     subgraph::{
-        client_request_hints, require_client_claims, require_tenant_id, resolve_client_employee_id,
-        ops_db, tenant_db,
+        client_request_hints, ops_db, require_client_claims, require_tenant_id,
+        resolve_client_employee_id, tenant_db,
     },
     tenant_business_clock::TenantBusinessClock,
     workflow_approval::WorkflowApprovalAuthority,
@@ -22,6 +22,8 @@ use kabipay_db_entities::tenant::{
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, TransactionTrait};
 use uuid::Uuid;
 
+use crate::resolvers::attendance_management_auth;
+use crate::resolvers::timesheet_assignment_auth;
 use crate::resolvers::types::{
     AddManagedAttendanceSegmentInput, AddManualAttendanceSegmentInput,
     AttendanceAdjustmentPolicyDto, AttendanceDto, AttendancePunchPolicyDto,
@@ -32,8 +34,6 @@ use crate::resolvers::types::{
     UpsertAttendancePunchPolicyInput, UpsertHolidayCalendarInput, UpsertHolidayDayInput,
     UpsertTimesheetLockPolicyInput,
 };
-use crate::resolvers::attendance_management_auth;
-use crate::resolvers::timesheet_assignment_auth;
 use crate::services::{
     attendance_management_service::ManagedAttendanceRow,
     attendance_regularization_service::{
@@ -50,18 +50,21 @@ fn parse_uuid(id: &ID, field: &'static str) -> Result<Uuid> {
         .map_err(|e| KabiPayError::Validation(format!("invalid {field}: {e}")).into_graphql())
 }
 
-fn actual_attendance_dates(check_in: Option<chrono::NaiveDate>, check_out: Option<chrono::NaiveDate>) -> Result<Option<(chrono::NaiveDate, chrono::NaiveDate)>> {
+fn actual_attendance_dates(
+    check_in: Option<chrono::NaiveDate>,
+    check_out: Option<chrono::NaiveDate>,
+) -> Result<Option<(chrono::NaiveDate, chrono::NaiveDate)>> {
     match (check_in, check_out) {
         (None, None) => Ok(None),
         (Some(start), Some(end)) => Ok(Some((start, end))),
-        _ => Err(KabiPayError::Validation("provide both checkInDate and checkOutDate, or neither".into()).into_graphql()),
+        _ => Err(KabiPayError::Validation(
+            "provide both checkInDate and checkOutDate, or neither".into(),
+        )
+        .into_graphql()),
     }
 }
 
-async fn managed_attendance_dto<C>(
-    db: &C,
-    row: attendance::Model,
-) -> Result<ManagedAttendanceDto>
+async fn managed_attendance_dto<C>(db: &C, row: attendance::Model) -> Result<ManagedAttendanceDto>
 where
     C: ConnectionTrait,
 {
@@ -92,8 +95,8 @@ fn require_mutation_authority(
     require_employee_link: bool,
 ) -> Result<ScopeType> {
     let claims = require_client_claims(ctx)?;
-    let scope = data_scope_from_claims(Some(claims), permission)
-        .map_err(KabiPayError::into_graphql)?;
+    let scope =
+        data_scope_from_claims(Some(claims), permission).map_err(KabiPayError::into_graphql)?;
     if !allowed_scopes.contains(&scope) {
         return Err(KabiPayError::Forbidden(format!(
             "{permission} permission requires one of these explicit scopes: {}",
@@ -118,10 +121,7 @@ fn require_self_authority(ctx: &Context<'_>, permission: &'static str) -> Result
     require_mutation_authority(ctx, permission, &[ScopeType::Self_], true).map(|_| ())
 }
 
-fn require_team_or_all_authority(
-    ctx: &Context<'_>,
-    permission: &'static str,
-) -> Result<ScopeType> {
+fn require_team_or_all_authority(ctx: &Context<'_>, permission: &'static str) -> Result<ScopeType> {
     require_mutation_authority(ctx, permission, &[ScopeType::Team, ScopeType::All], false)
 }
 
@@ -133,37 +133,85 @@ pub struct MutationRoot;
 
 #[Object]
 impl MutationRoot {
-    async fn activate_working_calendar(&self, ctx: &Context<'_>, activation_date: chrono::NaiveDate) -> Result<super::weekly_off_types::WorkingCalendarPolicy> {
-        require_all_authority(ctx,PERM_ATTENDANCE_PUNCH_POLICY)?;
-        let tenant = require_tenant_id(ctx)?; let actor = require_client_claims(ctx)?.sub; let db = tenant_db(ctx,tenant).await?;
-        let clock = TenantBusinessClock::load(ops_db(ctx)?,tenant).await.map_err(KabiPayError::into_graphql)?;
-        let state = crate::services::weekly_off_policy_service::activate(&db,tenant,actor,activation_date,clock).await.map_err(KabiPayError::into_graphql)?;
-        super::weekly_off_types::dto(state,None,clock.now_date()).map_err(KabiPayError::into_graphql)
+    async fn activate_working_calendar(
+        &self,
+        ctx: &Context<'_>,
+        activation_date: chrono::NaiveDate,
+    ) -> Result<super::weekly_off_types::WorkingCalendarPolicy> {
+        require_all_authority(ctx, PERM_ATTENDANCE_PUNCH_POLICY)?;
+        let tenant = require_tenant_id(ctx)?;
+        let actor = require_client_claims(ctx)?.sub;
+        let db = tenant_db(ctx, tenant).await?;
+        let clock = TenantBusinessClock::load(ops_db(ctx)?, tenant)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
+        let state = crate::services::weekly_off_policy_service::activate(
+            &db,
+            tenant,
+            actor,
+            activation_date,
+            clock,
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
+        super::weekly_off_types::dto(state, None, clock.now_date())
+            .map_err(KabiPayError::into_graphql)
     }
-    async fn schedule_weekly_off_policy(&self, ctx: &Context<'_>, input: super::weekly_off_types::ScheduleWeeklyOffPolicyInput) -> Result<super::weekly_off_types::WorkingCalendarPolicy> {
-        require_all_authority(ctx,PERM_ATTENDANCE_PUNCH_POLICY)?;
-        let command = input.command().map_err(KabiPayError::into_graphql)?; let location = command.location_id;
-        let tenant = require_tenant_id(ctx)?; let actor = require_client_claims(ctx)?.sub; let db = tenant_db(ctx,tenant).await?;
-        let clock = TenantBusinessClock::load(ops_db(ctx)?,tenant).await.map_err(KabiPayError::into_graphql)?;
-        let state = crate::services::weekly_off_policy_service::schedule(&db,tenant,actor,command,clock).await.map_err(KabiPayError::into_graphql)?;
-        super::weekly_off_types::dto(state,location,clock.now_date()).map_err(KabiPayError::into_graphql)
+    async fn schedule_weekly_off_policy(
+        &self,
+        ctx: &Context<'_>,
+        input: super::weekly_off_types::ScheduleWeeklyOffPolicyInput,
+    ) -> Result<super::weekly_off_types::WorkingCalendarPolicy> {
+        require_all_authority(ctx, PERM_ATTENDANCE_PUNCH_POLICY)?;
+        let command = input.command().map_err(KabiPayError::into_graphql)?;
+        let location = command.location_id;
+        let tenant = require_tenant_id(ctx)?;
+        let actor = require_client_claims(ctx)?.sub;
+        let db = tenant_db(ctx, tenant).await?;
+        let clock = TenantBusinessClock::load(ops_db(ctx)?, tenant)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
+        let state = crate::services::weekly_off_policy_service::schedule(
+            &db, tenant, actor, command, clock,
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
+        super::weekly_off_types::dto(state, location, clock.now_date())
+            .map_err(KabiPayError::into_graphql)
     }
     async fn schedule_attendance_day_policy(
-        &self, ctx: &Context<'_>, input: crate::resolvers::types::ScheduleAttendanceDayPolicyInput,
+        &self,
+        ctx: &Context<'_>,
+        input: crate::resolvers::types::ScheduleAttendanceDayPolicyInput,
     ) -> Result<crate::resolvers::types::AttendanceDayPolicyDto> {
         let tenant_id = require_tenant_id(ctx)?;
         require_all_authority(ctx, PERM_ATTENDANCE_PUNCH_POLICY)?;
         let command = input.command().map_err(KabiPayError::into_graphql)?;
         let claims = require_client_claims(ctx)?;
         let db = tenant_db(ctx, tenant_id).await?;
-        let clock = TenantBusinessClock::load(ops_db(ctx)?, tenant_id).await.map_err(KabiPayError::into_graphql)?;
-        let txn = db.begin().await.map_err(KabiPayError::from).map_err(KabiPayError::into_graphql)?;
-        crate::services::attendance_day::lock_policy(&txn, tenant_id).await.map_err(KabiPayError::into_graphql)?;
+        let clock = TenantBusinessClock::load(ops_db(ctx)?, tenant_id)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
+        let txn = db
+            .begin()
+            .await
+            .map_err(KabiPayError::from)
+            .map_err(KabiPayError::into_graphql)?;
+        crate::services::attendance_day::lock_policy(&txn, tenant_id)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
         let now = chrono::Utc::now();
-        let state = crate::services::attendance_day::schedule_policy(&txn, tenant_id, clock, claims, command, now)
-            .await.map_err(KabiPayError::into_graphql)?;
-        let dto = crate::resolvers::types::AttendanceDayPolicyDto::from_state(state, now).map_err(KabiPayError::into_graphql)?;
-        txn.commit().await.map_err(KabiPayError::from).map_err(KabiPayError::into_graphql)?;
+        let state = crate::services::attendance_day::schedule_policy(
+            &txn, tenant_id, clock, claims, command, now,
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
+        let dto = crate::resolvers::types::AttendanceDayPolicyDto::from_state(state, now)
+            .map_err(KabiPayError::into_graphql)?;
+        txn.commit()
+            .await
+            .map_err(KabiPayError::from)
+            .map_err(KabiPayError::into_graphql)?;
         Ok(dto)
     }
     /// Record a punch: closes the **open** segment (punch in without out) if any, otherwise
@@ -194,16 +242,9 @@ impl MutationRoot {
         };
         let hints = client_request_hints(ctx);
         let client_ip = hints.client_ip.as_deref();
-        let m = attendance_service::punch_today(
-            &db,
-            tenant_id,
-            employee_id,
-            clock,
-            geo,
-            client_ip,
-        )
-        .await
-        .map_err(KabiPayError::into_graphql)?;
+        let m = attendance_service::punch_today(&db, tenant_id, employee_id, clock, geo, client_ip)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
         Ok(AttendanceDto::from(m))
     }
 
@@ -332,7 +373,8 @@ impl MutationRoot {
                 target_employee_id,
                 actor_user_id,
                 segment,
-                clock, actual_dates,
+                clock,
+                actual_dates,
                 reason: input.reason,
                 request_id,
             },
@@ -388,7 +430,8 @@ impl MutationRoot {
                 actor_user_id,
                 initial_work_date: initial.work_date,
                 segment,
-                clock, actual_dates,
+                clock,
+                actual_dates,
                 reason: input.reason,
                 request_id,
                 expected_updated_at: input.expected_updated_at,
@@ -485,10 +528,15 @@ impl MutationRoot {
         let employee_id = resolve_client_employee_id(ctx, &db, tenant_id)
             .await
             .map_err(KabiPayError::into_graphql)?;
-        let m =
-            timesheet_batch_service::submit_timesheet_week(&db, ops_db(ctx)?, tenant_id, employee_id, week_start_date)
-                .await
-                .map_err(KabiPayError::into_graphql)?;
+        let m = timesheet_batch_service::submit_timesheet_week(
+            &db,
+            ops_db(ctx)?,
+            tenant_id,
+            employee_id,
+            week_start_date,
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
         Ok(TimesheetWeekBatchDto::from(m))
     }
 
@@ -509,8 +557,7 @@ impl MutationRoot {
             permission: PERM_TIMESHEET_APPROVE,
         };
         let bid = parse_uuid(&id, "id")?;
-        let expected_step_id =
-            parse_uuid(&expected_workflow_step_id, "expectedWorkflowStepId")?;
+        let expected_step_id = parse_uuid(&expected_workflow_step_id, "expectedWorkflowStepId")?;
         let m = timesheet_batch_service::approve_timesheet_week_batch(
             &db,
             ops_db(ctx)?,
@@ -519,8 +566,8 @@ impl MutationRoot {
             expected_step_id,
             &authority,
         )
-            .await
-            .map_err(KabiPayError::into_graphql)?;
+        .await
+        .map_err(KabiPayError::into_graphql)?;
         Ok(TimesheetWeekBatchDto::from(m))
     }
 
@@ -542,8 +589,7 @@ impl MutationRoot {
             permission: PERM_TIMESHEET_APPROVE,
         };
         let bid = parse_uuid(&id, "id")?;
-        let expected_step_id =
-            parse_uuid(&expected_workflow_step_id, "expectedWorkflowStepId")?;
+        let expected_step_id = parse_uuid(&expected_workflow_step_id, "expectedWorkflowStepId")?;
         timesheet_batch_service::reject_timesheet_week_batch(
             &db,
             tenant_id,
@@ -552,8 +598,8 @@ impl MutationRoot {
             &authority,
             rejection_reason,
         )
-            .await
-            .map_err(KabiPayError::into_graphql)
+        .await
+        .map_err(KabiPayError::into_graphql)
     }
 
     async fn upsert_attendance_adjustment_policy(
@@ -589,20 +635,94 @@ impl MutationRoot {
         require_all_authority(ctx, PERM_TIMESHEET_MANAGE)?;
         let tenant_id = require_tenant_id(ctx)?;
         let db = tenant_db(ctx, tenant_id).await?;
+        let tx = db.begin().await.map_err(KabiPayError::from).map_err(KabiPayError::into_graphql)?;
+        crate::services::timesheet_assignment_policy::lock_policy(&tx, tenant_id, true).await.map_err(KabiPayError::into_graphql)?;
+        let mode = match input.project_assignment_mode {
+            Some(mode) => mode,
+            None => hrms_master_service::load_timesheet_lock_policy(&tx, tenant_id).await.map_err(KabiPayError::into_graphql)?.project_assignment_mode,
+        };
         let json = serde_json::to_string(&hrms_master_service::TimesheetLockPolicy {
+            project_assignment_mode: mode,
             editable_week_span: input.editable_week_span,
             lock_approved_entries: input.lock_approved_entries,
         })
         .map_err(|e| KabiPayError::Validation(e.to_string()).into_graphql())?;
-        hrms_master_service::upsert_policy_json(&db, tenant_id, hrms_master_service::CAT_TIMESHEET_LOCK, &json)
-            .await
-            .map_err(KabiPayError::into_graphql)?;
+        hrms_master_service::upsert_policy_json(
+            &tx,
+            tenant_id,
+            hrms_master_service::CAT_TIMESHEET_LOCK,
+            &json,
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
+        tx.commit().await.map_err(KabiPayError::from).map_err(KabiPayError::into_graphql)?;
         Ok(TimesheetLockPolicyDto {
+            project_assignment_mode: mode,
             editable_week_span: input.editable_week_span,
             lock_approved_entries: input.lock_approved_entries,
         })
     }
 
+    async fn create_timesheet_project(
+        &self,
+        ctx: &Context<'_>,
+        name: String,
+    ) -> Result<super::types::TimesheetProjectOptionDto> {
+        require_all_authority(ctx, PERM_TIMESHEET_MANAGE)?;
+        let tenant = require_tenant_id(ctx)?;
+        let db = tenant_db(ctx, tenant).await?;
+        let row = crate::services::timesheet_catalogue_write::create_project(&db, tenant, &name)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
+        Ok(super::types::TimesheetProjectOptionDto {
+            code: row.data_key,
+            name: row.value,
+        })
+    }
+
+    async fn rename_timesheet_project(
+        &self,
+        ctx: &Context<'_>,
+        code: String,
+        name: String,
+    ) -> Result<super::types::TimesheetProjectOptionDto> {
+        require_all_authority(ctx, PERM_TIMESHEET_MANAGE)?;
+        let tenant = require_tenant_id(ctx)?;
+        let db = tenant_db(ctx, tenant).await?;
+        let row =
+            crate::services::timesheet_catalogue_write::rename_project(&db, tenant, &code, &name)
+                .await
+                .map_err(KabiPayError::into_graphql)?;
+        Ok(super::types::TimesheetProjectOptionDto {
+            code: row.data_key,
+            name: row.value,
+        })
+    }
+
+    async fn save_timesheet_task(
+        &self,
+        ctx: &Context<'_>,
+        project_code: String,
+        code: Option<String>,
+        name: String,
+    ) -> Result<super::types::TimesheetTaskOptionDto> {
+        require_all_authority(ctx, PERM_TIMESHEET_MANAGE)?;
+        let tenant = require_tenant_id(ctx)?;
+        let db = tenant_db(ctx, tenant).await?;
+        let item = crate::services::timesheet_catalogue_write::edit_task(
+            &db,
+            tenant,
+            project_code.trim(),
+            code.as_deref(),
+            &name,
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
+        Ok(super::types::TimesheetTaskOptionDto {
+            code: item.code,
+            name: item.name,
+        })
+    }
     async fn upsert_timesheet_project(
         &self,
         ctx: &Context<'_>,
@@ -617,12 +737,11 @@ impl MutationRoot {
         if c.is_empty() {
             return Err(KabiPayError::Validation("project code required".into()).into_graphql());
         }
-        hrms_master_service::upsert_catalog_row(
+        crate::services::timesheet_catalogue_write::create_legacy_project(
             &db,
             tenant_id,
-            hrms_master_service::CAT_TIMESHEET_PROJECT,
             &c,
-            name.trim(),
+            &name,
             display_order,
         )
         .await
@@ -643,16 +762,8 @@ impl MutationRoot {
         if pc.is_empty() {
             return Err(KabiPayError::Validation("projectCode required".into()).into_graphql());
         }
-        let json = serde_json::to_string(&task_codes).map_err(|e| {
-            KabiPayError::Validation(format!("task codes: {e}")).into_graphql()
-        })?;
-        hrms_master_service::upsert_catalog_row(
-            &db,
-            tenant_id,
-            hrms_master_service::CAT_TIMESHEET_TASK,
-            &pc,
-            &json,
-            Some(0),
+        crate::services::timesheet_catalogue_write::save_legacy_tasks(
+            &db, tenant_id, &pc, task_codes,
         )
         .await
         .map_err(KabiPayError::into_graphql)?;
@@ -670,8 +781,10 @@ impl MutationRoot {
         require_all_authority(ctx, PERM_TIMESHEET_MANAGE)?;
         let db = tenant_db(ctx, tenant_id).await?;
         let target = parse_uuid(&employee_id, "employeeId")?;
-        timesheet_assignment_auth::assert_can_write_employee_assignment_target(ctx, &db, tenant_id, target)
-            .await?;
+        timesheet_assignment_auth::assert_can_write_employee_assignment_target(
+            ctx, &db, tenant_id, target,
+        )
+        .await?;
         let claims = require_client_claims(ctx)?;
         timesheet_project_assignment_service::set_assignments_for_employee(
             &db,
@@ -693,19 +806,18 @@ impl MutationRoot {
         require_all_authority(ctx, PERM_LEAVE_MANAGE)?;
         let tenant_id = require_tenant_id(ctx)?;
         let db = tenant_db(ctx, tenant_id).await?;
-        let id = input.id.as_ref().map(|i| parse_uuid(i, "calendarId")).transpose()?;
+        let id = input
+            .id
+            .as_ref()
+            .map(|i| parse_uuid(i, "calendarId"))
+            .transpose()?;
         let loc = input
             .location_id
             .as_ref()
             .map(|i| parse_uuid(i, "locationId"))
             .transpose()?;
         let m = attendance_service::upsert_holiday_calendar(
-            &db,
-            tenant_id,
-            id,
-            input.name,
-            input.year,
-            loc,
+            &db, tenant_id, id, input.name, input.year, loc,
         )
         .await
         .map_err(KabiPayError::into_graphql)?;
@@ -732,7 +844,11 @@ impl MutationRoot {
         let tenant_id = require_tenant_id(ctx)?;
         let db = tenant_db(ctx, tenant_id).await?;
         let calendar_id = parse_uuid(&input.calendar_id, "calendarId")?;
-        let hid = input.id.as_ref().map(|i| parse_uuid(i, "holidayId")).transpose()?;
+        let hid = input
+            .id
+            .as_ref()
+            .map(|i| parse_uuid(i, "holidayId"))
+            .transpose()?;
         let m = attendance_service::upsert_holiday_entry(
             &db,
             tenant_id,
@@ -791,9 +907,7 @@ mod authorization_tests {
         let permissions = permission.into_iter().map(str::to_owned).collect();
         let permission_scopes = permission
             .zip(scope)
-            .map(|(permission, scope)| {
-                HashMap::from([(permission.to_owned(), scope.to_owned())])
-            })
+            .map(|(permission, scope)| HashMap::from([(permission.to_owned(), scope.to_owned())]))
             .unwrap_or_default();
         ClientClaims {
             sub: Uuid::new_v4(),
@@ -811,10 +925,7 @@ mod authorization_tests {
         }
     }
 
-    async fn execute_mutation(
-        claims: ClientClaims,
-        mutation: &str,
-    ) -> async_graphql::Response {
+    async fn execute_mutation(claims: ClientClaims, mutation: &str) -> async_graphql::Response {
         let tenant_id = claims.tenant_id;
         Schema::build(TestQuery, MutationRoot, EmptySubscription)
             .data(TenantId(tenant_id))
@@ -919,9 +1030,7 @@ mod authorization_tests {
         match permission {
             PERM_ATTENDANCE_PUNCH_SELF | PERM_TIMESHEET_WRITE => &["SELF"],
             PERM_ATTENDANCE_REGULARIZE | PERM_TIMESHEET_APPROVE => &["TEAM", "ALL"],
-            PERM_ATTENDANCE_PUNCH_POLICY | PERM_TIMESHEET_MANAGE | PERM_LEAVE_MANAGE => {
-                &["ALL"]
-            }
+            PERM_ATTENDANCE_PUNCH_POLICY | PERM_TIMESHEET_MANAGE | PERM_LEAVE_MANAGE => &["ALL"],
             _ => unreachable!("mutation inventory contains only attendance authorities"),
         }
     }
@@ -930,7 +1039,11 @@ mod authorization_tests {
         response: &async_graphql::Response,
         permission: &str,
     ) {
-        assert_eq!(response.errors.len(), 1, "unexpected response: {response:?}");
+        assert_eq!(
+            response.errors.len(),
+            1,
+            "unexpected response: {response:?}"
+        );
         let message = &response.errors[0].message;
         assert!(
             message.contains(permission),
@@ -941,7 +1054,11 @@ mod authorization_tests {
     }
 
     fn assert_authorization_reached_db(response: &async_graphql::Response, permission: &str) {
-        assert_eq!(response.errors.len(), 1, "unexpected response: {response:?}");
+        assert_eq!(
+            response.errors.len(),
+            1,
+            "unexpected response: {response:?}"
+        );
         let message = &response.errors[0].message;
         assert!(
             !message.contains(permission),
@@ -978,7 +1095,14 @@ mod authorization_tests {
     #[tokio::test]
     async fn every_mutation_rejects_missing_malformed_or_unsuitable_exact_scope_before_db() {
         for (required_permission, mutation) in mutation_inventory() {
-            for scope in [None, Some("INVALID"), Some("SELF"), Some("TEAM"), Some("DEPARTMENT"), Some("ALL")] {
+            for scope in [
+                None,
+                Some("INVALID"),
+                Some("SELF"),
+                Some("TEAM"),
+                Some("DEPARTMENT"),
+                Some("ALL"),
+            ] {
                 if scope.is_some_and(|scope| allowed_scopes(required_permission).contains(&scope)) {
                     continue;
                 }
@@ -998,11 +1122,7 @@ mod authorization_tests {
         for (required_permission, mutation) in mutation_inventory() {
             for scope in allowed_scopes(required_permission) {
                 let response = execute_mutation(
-                    claims(
-                        Some(required_permission),
-                        Some(scope),
-                        Some(Uuid::new_v4()),
-                    ),
+                    claims(Some(required_permission), Some(scope), Some(Uuid::new_v4())),
                     &mutation,
                 )
                 .await;
@@ -1013,14 +1133,14 @@ mod authorization_tests {
 
     #[tokio::test]
     async fn self_service_mutations_require_a_jwt_employee_link_before_db_access() {
-        for (required_permission, mutation) in mutation_inventory().into_iter().filter(
-            |(permission, _)| {
+        for (required_permission, mutation) in
+            mutation_inventory().into_iter().filter(|(permission, _)| {
                 matches!(
                     *permission,
                     PERM_ATTENDANCE_PUNCH_SELF | PERM_TIMESHEET_WRITE
                 )
-            },
-        ) {
+            })
+        {
             let response = execute_mutation(
                 claims(Some(required_permission), Some("SELF"), None),
                 &mutation,

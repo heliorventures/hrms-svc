@@ -38,9 +38,15 @@ pub fn decode_operator_jwt(token: &str, secret: &[u8]) -> KabiPayResult<Operator
 pub fn decode_client_jwt(token: &str, secret: &[u8]) -> KabiPayResult<ClientClaims> {
     let mut validation = Validation::default();
     validation.set_issuer(&[CLIENT_JWT_ISSUER]);
-    validation.leeway = 30;
+    // Client exp is also an absolute persisted-session boundary.
+    validation.leeway = 0;
     let key = DecodingKey::from_secret(secret);
-    Ok(decode::<ClientClaims>(token, &key, &validation)?.claims)
+    let claims = decode::<ClientClaims>(token, &key, &validation)?.claims;
+    // jsonwebtoken accepts exp == now; the client-session boundary is exclusive.
+    if claims.exp <= Utc::now().timestamp() {
+        return Err(KabiPayError::Unauthorised);
+    }
+    Ok(claims)
 }
 
 /// Build expiry timestamps consistently.
@@ -66,4 +72,37 @@ pub fn jwt_secret_from_env() -> Vec<u8> {
     std::env::var("KABIPAY_JWT_SECRET")
         .unwrap_or_else(|_| "dev-only-change-me-in-prod".to_string())
         .into_bytes()
+}
+
+#[cfg(test)]
+mod session_cutoff_tests {
+    use super::*;
+    use std::collections::HashMap;
+    use uuid::Uuid;
+
+    #[test]
+    fn client_expiry_has_no_post_cutoff_grace() {
+        let now = Utc::now().timestamp();
+        let claims = ClientClaims {
+            sub: Uuid::new_v4(), iss: CLIENT_JWT_ISSUER.into(), email: "person@example.test".into(),
+            exp: now - 1, iat: now - 60, tenant_id: Uuid::new_v4(), employee_id: None,
+            must_change_password: false, roles: vec![], permissions: vec![],
+            permission_scopes: HashMap::new(), resource_scopes: HashMap::new(),
+        };
+        let token = encode_client_jwt(&claims, b"cutoff-test").unwrap();
+        assert!(decode_client_jwt(&token, b"cutoff-test").is_err(), "expired client JWT cannot cross the session boundary");
+    }
+
+    #[test]
+    fn client_expiry_rejects_the_exact_current_second() {
+        let now = Utc::now().timestamp();
+        let claims = ClientClaims {
+            sub: Uuid::new_v4(), iss: CLIENT_JWT_ISSUER.into(), email: "person@example.test".into(),
+            exp: now, iat: now - 60, tenant_id: Uuid::new_v4(), employee_id: None,
+            must_change_password: false, roles: vec![], permissions: vec![],
+            permission_scopes: HashMap::new(), resource_scopes: HashMap::new(),
+        };
+        let token = encode_client_jwt(&claims, b"cutoff-test").unwrap();
+        assert!(decode_client_jwt(&token, b"cutoff-test").is_err(), "JWT exp is an exclusive client cutoff");
+    }
 }

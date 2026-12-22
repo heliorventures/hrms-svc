@@ -64,6 +64,34 @@ pub async fn list(
     Ok((rows, total))
 }
 
+/// Allocate a department code for interactive creation. Supplied-code imports use
+/// the separate internal create command and its existing uniqueness checks.
+pub async fn create_generated(
+    db: &DatabaseConnection,
+    tenant: Uuid,
+    actor: Uuid,
+    name: String,
+    parent_department_id: Option<Uuid>,
+) -> KabiPayResult<department::Model> {
+    for ordinal in 0..100 {
+        let code = kabipay_common::master_code::master_code_candidate(&name, ordinal, 50)?;
+        let command = CreateDepartmentCommand {
+            name: name.clone(),
+            code,
+            parent_department_id,
+        };
+        match create(db, tenant, actor, command).await {
+            Err(KabiPayError::ConflictRule {
+                code: "DEPARTMENT_CODE_CONFLICT",
+                ..
+            }) => continue,
+            result => return result,
+        }
+    }
+    Err(KabiPayError::Conflict(
+        "could not allocate a department code".into(),
+    ))
+}
 pub async fn create(
     db: &DatabaseConnection,
     tenant: Uuid,
@@ -123,7 +151,10 @@ pub async fn create(
     let duplicate_name_exists = department::Entity::find()
         .filter(department::Column::TenantId.eq(tenant))
         // The tenant importer resolves this same key and treats deleted rows as ambiguous.
-        .filter(Expr::cust_with_values("lower(btrim(name)) = lower(btrim($1::text))", [name.clone()]))
+        .filter(Expr::cust_with_values(
+            "lower(btrim(name)) = lower(btrim($1::text))",
+            [name.clone()],
+        ))
         .one(&txn)
         .await?
         .is_some();
@@ -146,13 +177,15 @@ pub async fn create(
     }
     .insert(&txn)
     .await
-    .map_err(|error| {
-        match kabipay_common::db_constraint::constraint_name(&error) {
-            Some("uq_department_tenant_code" | "uq_department_tenant_normalized_code") => duplicate_code(),
+    .map_err(
+        |error| match kabipay_common::db_constraint::constraint_name(&error) {
+            Some("uq_department_tenant_code" | "uq_department_tenant_normalized_code") => {
+                duplicate_code()
+            }
             Some("uq_department_tenant_normalized_name") => duplicate_name(),
             _ => KabiPayError::from(error),
-        }
-    })?;
+        },
+    )?;
     append_audit(&txn, &AuditRecordInput {
         id: Uuid::new_v4(), tenant_id: tenant, user_id: Some(actor),
         entity_type: "department".into(), entity_id: Some(row.id), action: "CREATE".into(),
@@ -176,4 +209,56 @@ fn duplicate_name() -> KabiPayError {
         code: "DEPARTMENT_NAME_CONFLICT",
         message: "A department with this name already exists. Choose a different name.".into(),
     }
+}
+
+/// Rename a department while preserving its stable code and employee references.
+pub async fn rename(
+    db: &DatabaseConnection,
+    tenant: Uuid,
+    actor: Uuid,
+    id: Uuid,
+    name: &str,
+) -> KabiPayResult<department::Model> {
+    let txn = db.begin().await?;
+    let existing = department::Entity::find_by_id(id)
+        .filter(department::Column::TenantId.eq(tenant))
+        .filter(department::Column::IsDeleted.eq(false))
+        .lock_exclusive()
+        .one(&txn)
+        .await?
+        .ok_or_else(|| KabiPayError::NotFound {
+            entity: "department",
+            id: id.to_string(),
+        })?;
+    let (name, _) = super::department_service::normalize_department(name, &existing.code)?;
+    let before = existing.name.clone();
+    let now = Utc::now();
+    let mut update: department::ActiveModel = existing.into();
+    update.name = Set(name);
+    update.updated_at = Set(now);
+    let row = update.update(&txn).await.map_err(|error| {
+        match kabipay_common::db_constraint::constraint_name(&error) {
+            Some("uq_department_tenant_normalized_name") => duplicate_name(),
+            _ => KabiPayError::from(error),
+        }
+    })?;
+    append_audit(
+        &txn,
+        &AuditRecordInput {
+            id: Uuid::new_v4(),
+            tenant_id: tenant,
+            user_id: Some(actor),
+            entity_type: "department".into(),
+            entity_id: Some(row.id),
+            action: "UPDATE".into(),
+            before_state: Some(serde_json::json!({"name": before, "code": row.code})),
+            after_state: Some(serde_json::json!({"name": row.name, "code": row.code})),
+            ip_address: None,
+            user_agent: None,
+            created_at: now,
+        },
+    )
+    .await?;
+    txn.commit().await?;
+    Ok(row)
 }

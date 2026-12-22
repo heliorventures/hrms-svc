@@ -86,14 +86,14 @@ pub async fn preview_exit_exposure(
 ) -> LoanResult<LoanExitExposure> {
     if !matches!(
         actor.permission,
-        LoanPermission::ExitReview | LoanPermission::FnfRecovery
+        LoanPermission::ExitReview | LoanPermission::FnfPreparation | LoanPermission::FnfReview | LoanPermission::FnfRecovery | LoanPermission::HrExitApproval
     ) {
         return Err(LoanModuleError::Forbidden);
     }
     access::company(actor)?;
     access::employee(tx, actor, employee).await?;
     store::synchronize(tx, actor.tenant_id).await?;
-    if actor.permission == LoanPermission::FnfRecovery {
+    if actor.permission != LoanPermission::ExitReview {
         // HR's existing FNF flow remains available without Loans only when no
         // outstanding Loan account or employee credit is being hidden.
         crate::payroll_loan_state_with_actor(tx, actor).await?;
@@ -101,7 +101,7 @@ pub async fn preview_exit_exposure(
         access::entitled(tx, actor).await?;
     }
     let today = lifecycle::today(actor)?;
-    if settlement < today && actor.permission != LoanPermission::FnfRecovery {
+    if settlement < today && actor.permission == LoanPermission::ExitReview {
         return Err(LoanModuleError::InvalidCommand);
     }
     let revision = store::one(

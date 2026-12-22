@@ -15,6 +15,7 @@ kabipay-common.workspace = true
 kabipay-attendance = { path = "../kabipay-attendance" }
 kabipay-db-entities.workspace = true
 kabipay-notification = { path = "../kabipay-notification" }
+kabipay-leave = { path = "../kabipay-leave" }
 kabipay-performance = { path = "../kabipay-performance" }
 kabipay-survey = { path = "../kabipay-survey" }
 tokio.workspace = true
@@ -27,4 +28,6 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+kabipay-employee = { path = "../kabipay-employee" }
 sea-orm = { workspace = true, features = ["proxy"] }
+rust_decimal.workspace = true

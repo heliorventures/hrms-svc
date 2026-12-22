@@ -15,7 +15,9 @@ use crate::resolvers::types::{
     ExpenseCategoryDto, ExpenseDto, ExpensePolicyDto, SubmitExpenseInput, SubmitTravelRequestInput,
     TravelRequestDto, UpsertExpenseCategoryAdminInput, UpsertExpensePolicyAdminInput,
 };
-use crate::services::{approval_authority::ExpenseApprovalAuthority, expense_service, travel_request_service};
+use crate::services::{
+    approval_authority::ExpenseApprovalAuthority, expense_service, travel_request_service,
+};
 
 fn parse_uuid(id: &ID, field: &'static str) -> Result<Uuid> {
     Uuid::parse_str(id.as_str())
@@ -29,10 +31,9 @@ fn require_exact_scope(
     required_scope_label: &'static str,
 ) -> Result<ScopeType> {
     if !claims.has_any_permission(&[permission]) {
-        return Err(KabiPayError::Forbidden(format!(
-            "{permission} permission is required"
-        ))
-        .into_graphql());
+        return Err(
+            KabiPayError::Forbidden(format!("{permission} permission is required")).into_graphql(),
+        );
     }
     let scope = claims.scope_for_permission(permission).ok_or_else(|| {
         KabiPayError::Forbidden(format!(
@@ -75,14 +76,29 @@ fn require_approval_authority(
     permission: &'static str,
 ) -> Result<ExpenseApprovalAuthority> {
     let claims = require_client_claims(ctx)?;
-    ExpenseApprovalAuthority::from_claims(claims, permission)
-        .map_err(KabiPayError::into_graphql)
+    ExpenseApprovalAuthority::from_claims(claims, permission).map_err(KabiPayError::into_graphql)
 }
 
 pub struct MutationRoot;
 
 #[Object]
 impl MutationRoot {
+    async fn reverse_expense_payment(&self,ctx:&Context<'_>,expense_id:ID,settlement_id:ID,amount:String,payment_reference:String,reason:String,evidence:async_graphql::Json<serde_json::Value>,command_key:String)->Result<ID>{
+        let tenant=require_tenant_id(ctx)?;let amount=rust_decimal::Decimal::from_str_exact(&amount).map_err(|_|KabiPayError::Validation("invalid exact reversal amount".into()).into_graphql())?;let db=tenant_db(ctx,tenant).await?;
+        crate::services::expense_liability::reverse_payment(&db,tenant,ctx.data::<ClientClaims>()?,parse_uuid(&expense_id,"expenseId")?,parse_uuid(&settlement_id,"settlementId")?,kabipay_payables::minor(amount).map_err(KabiPayError::into_graphql)?,&payment_reference,&reason,evidence.0,&command_key).await.map(|id|ID(id.to_string())).map_err(KabiPayError::into_graphql)
+    }
+    async fn publish_expense_tax_policy(&self,ctx:&Context<'_>,input:async_graphql::Json<kabipay_payables::tax::PolicyInput>,expected_revision:i32)->Result<async_graphql::Json<kabipay_payables::tax::Policy>> {
+        use sea_orm::TransactionTrait;
+        let tenant=require_tenant_id(ctx)?;let authority=kabipay_payables::PayableAuthority::local(ctx.data::<ClientClaims>()?,tenant,kabipay_payables::Action::ExpenseTaxConfigure).map_err(KabiPayError::into_graphql)?;
+        let db=tenant_db(ctx,tenant).await?;let tx=db.begin().await.map_err(KabiPayError::from)?;
+        let result=kabipay_payables::tax::publish(&tx,&authority,&input.0,expected_revision).await.map_err(KabiPayError::into_graphql)?;tx.commit().await.map_err(KabiPayError::from)?;Ok(async_graphql::Json(result))
+    }
+    async fn review_expense_tax(&self,ctx:&Context<'_>,input:async_graphql::Json<kabipay_payables::tax::DecisionInput>,expected_revision:i32)->Result<async_graphql::Json<kabipay_payables::tax::Decision>> {
+        use sea_orm::TransactionTrait;
+        let tenant=require_tenant_id(ctx)?;let authority=kabipay_payables::PayableAuthority::local(ctx.data::<ClientClaims>()?,tenant,kabipay_payables::Action::ExpenseTaxReview).map_err(KabiPayError::into_graphql)?;
+        let db=tenant_db(ctx,tenant).await?;let tx=db.begin().await.map_err(KabiPayError::from)?;
+        let result=kabipay_payables::tax::decide(&tx,&authority,&input.0,expected_revision).await.map_err(KabiPayError::into_graphql)?;tx.commit().await.map_err(KabiPayError::from)?;Ok(async_graphql::Json(result))
+    }
     /// Create a PENDING expense claim for the signed-in user’s employee record.
     async fn submit_expense(
         &self,
@@ -143,16 +159,11 @@ impl MutationRoot {
         let tenant_id = require_tenant_id(ctx)?;
         let db = tenant_db(ctx, tenant_id).await?;
         let id = parse_uuid(&expense_id, "expenseId")?;
-        let expected_step_id = parse_uuid(
-            &expected_workflow_step_id,
-            "expectedWorkflowStepId",
-        )?;
+        let expected_step_id = parse_uuid(&expected_workflow_step_id, "expectedWorkflowStepId")?;
         let approved_dec = match approved_amount {
             None => None,
             Some(s) if s.trim().is_empty() => None,
-            Some(s) => Some(
-                expense_service::parse_amount(&s).map_err(KabiPayError::into_graphql)?,
-            ),
+            Some(s) => Some(expense_service::parse_amount(&s).map_err(KabiPayError::into_graphql)?),
         };
         let m = expense_service::approve_expense(
             &db,
@@ -178,10 +189,7 @@ impl MutationRoot {
         let tenant_id = require_tenant_id(ctx)?;
         let db = tenant_db(ctx, tenant_id).await?;
         let id = parse_uuid(&expense_id, "expenseId")?;
-        let expected_step_id = parse_uuid(
-            &expected_workflow_step_id,
-            "expectedWorkflowStepId",
-        )?;
+        let expected_step_id = parse_uuid(&expected_workflow_step_id, "expectedWorkflowStepId")?;
         let m = expense_service::reject_expense(
             &db,
             tenant_id,
@@ -235,8 +243,11 @@ impl MutationRoot {
             est,
             currency,
             claims.sub,
-            input.supporting_file_storage_id.as_ref()
-                .map(|id| parse_uuid(id, "supportingFileStorageId")).transpose()?,
+            input
+                .supporting_file_storage_id
+                .as_ref()
+                .map(|id| parse_uuid(id, "supportingFileStorageId"))
+                .transpose()?,
         )
         .await
         .map_err(KabiPayError::into_graphql)?;
@@ -253,10 +264,7 @@ impl MutationRoot {
         let tenant_id = require_tenant_id(ctx)?;
         let db = tenant_db(ctx, tenant_id).await?;
         let id = parse_uuid(&travel_request_id, "travelRequestId")?;
-        let expected_step_id = parse_uuid(
-            &expected_workflow_step_id,
-            "expectedWorkflowStepId",
-        )?;
+        let expected_step_id = parse_uuid(&expected_workflow_step_id, "expectedWorkflowStepId")?;
         let m = travel_request_service::approve_travel_request(
             &db,
             tenant_id,
@@ -280,10 +288,7 @@ impl MutationRoot {
         let tenant_id = require_tenant_id(ctx)?;
         let db = tenant_db(ctx, tenant_id).await?;
         let id = parse_uuid(&travel_request_id, "travelRequestId")?;
-        let expected_step_id = parse_uuid(
-            &expected_workflow_step_id,
-            "expectedWorkflowStepId",
-        )?;
+        let expected_step_id = parse_uuid(&expected_workflow_step_id, "expectedWorkflowStepId")?;
         let m = travel_request_service::reject_travel_request(
             &db,
             tenant_id,
@@ -313,20 +318,11 @@ impl MutationRoot {
         let max_amt = match &input.max_amount_per_claim {
             None => None,
             Some(s) if s.trim().is_empty() => None,
-            Some(s) => Some(
-                expense_service::parse_amount(s).map_err(KabiPayError::into_graphql)?,
-            ),
+            Some(s) => Some(expense_service::parse_amount(s).map_err(KabiPayError::into_graphql)?),
         };
-        let m = expense_service::upsert_expense_category(
-            &db,
-            tenant_id,
-            id,
-            &input.name,
-            &input.code,
-            max_amt,
-        )
-        .await
-        .map_err(KabiPayError::into_graphql)?;
+        let m = expense_service::upsert_expense_category(&db, tenant_id, id, &input.name, max_amt)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
         Ok(ExpenseCategoryDto::from(m))
     }
 
@@ -430,21 +426,17 @@ impl MutationRoot {
         expense_id: ID,
         payment_status: String,
         payment_reference: Option<String>,
+        payment_evidence: Option<async_graphql::Json<serde_json::Value>>,
     ) -> Result<ExpenseDto> {
         require_all(ctx, PERM_EXPENSE_PAY)?;
         let tenant_id = require_tenant_id(ctx)?;
         let db = tenant_db(ctx, tenant_id).await?;
         let id = parse_uuid(&expense_id, "expenseId")?;
         let pref = payment_reference.as_deref();
-        let m = expense_service::mark_expense_payment_status(
-            &db,
-            tenant_id,
-            id,
-            &payment_status,
-            pref,
-        )
-        .await
-        .map_err(KabiPayError::into_graphql)?;
+        let m =
+            expense_service::mark_expense_payment_status(&db, tenant_id, ctx.data::<ClientClaims>()?, id, &payment_status, pref, payment_evidence.map(|value|value.0))
+                .await
+                .map_err(KabiPayError::into_graphql)?;
         Ok(ExpenseDto::from(m))
     }
 }
@@ -504,10 +496,7 @@ mod tests {
         claims
     }
 
-    async fn execute_mutation(
-        claims: ClientClaims,
-        document: &str,
-    ) -> async_graphql::Response {
+    async fn execute_mutation(claims: ClientClaims, document: &str) -> async_graphql::Response {
         let tenant_id = claims.tenant_id;
         Schema::build(
             crate::resolvers::query::QueryRoot,
@@ -521,11 +510,7 @@ mod tests {
         .await
     }
 
-    fn assert_denied_before_db(
-        response: &async_graphql::Response,
-        permission: &str,
-        field: &str,
-    ) {
+    fn assert_denied_before_db(response: &async_graphql::Response, permission: &str, field: &str) {
         assert_eq!(
             response.errors.len(),
             1,
@@ -667,7 +652,11 @@ mod tests {
     #[tokio::test]
     async fn every_expense_and_travel_mutation_requires_its_exact_permission_and_scope() {
         let contracts = mutation_contracts();
-        assert_eq!(contracts.len(), 11, "every mutation field must be enumerated");
+        assert_eq!(
+            contracts.len(),
+            11,
+            "every mutation field must be enumerated"
+        );
 
         for contract in contracts {
             for denied_claims in [
@@ -686,11 +675,9 @@ mod tests {
                 RequiredScope::AllOnly => &["SELF", "TEAM", "DEPARTMENT"],
             };
             for scope in denied_scopes {
-                let response = execute_mutation(
-                    claims(contract.permission, Some(scope)),
-                    &contract.document,
-                )
-                .await;
+                let response =
+                    execute_mutation(claims(contract.permission, Some(scope)), &contract.document)
+                        .await;
                 assert_denied_before_db(&response, contract.permission, contract.field);
             }
 
@@ -700,25 +687,20 @@ mod tests {
                 RequiredScope::AllOnly => &["ALL"],
             };
             for scope in allowed_scopes {
-                let response = execute_mutation(
-                    claims(contract.permission, Some(scope)),
-                    &contract.document,
-                )
-                .await;
-                assert_authorized_gate_reaches_db(
-                    &response,
-                    contract.permission,
-                    contract.field,
-                );
+                let response =
+                    execute_mutation(claims(contract.permission, Some(scope)), &contract.document)
+                        .await;
+                assert_authorized_gate_reaches_db(&response, contract.permission, contract.field);
             }
         }
     }
 
     #[tokio::test]
     async fn self_submission_requires_a_jwt_linked_employee_before_storage_access() {
-        for contract in mutation_contracts().into_iter().filter(|contract| {
-            matches!(contract.scope, RequiredScope::SelfOnly)
-        }) {
+        for contract in mutation_contracts()
+            .into_iter()
+            .filter(|contract| matches!(contract.scope, RequiredScope::SelfOnly))
+        {
             let mut without_employee = claims(contract.permission, Some("SELF"));
             without_employee.employee_id = None;
 

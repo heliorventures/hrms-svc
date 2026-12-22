@@ -9,6 +9,7 @@ members = [
     "crates/kabipay-leave",
     "crates/kabipay-attendance",
     "crates/kabipay-payroll",
+    "crates/kabipay-payables",
     "crates/kabipay-loans-domain",
     "crates/kabipay-organization-domain",
     "crates/kabipay-organization-security",

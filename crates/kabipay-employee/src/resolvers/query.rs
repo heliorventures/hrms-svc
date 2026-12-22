@@ -2,7 +2,7 @@
 
 use async_graphql::{Context, Object, Result, ID};
 use base64::{
-    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+    engine::general_purpose::STANDARD,
     Engine as _,
 };
 use kabipay_common::{
@@ -14,12 +14,10 @@ use kabipay_common::{
         ScopeType, PERM_EMPLOYEE_READ, PERM_EXPENSE_MANAGE, PERM_ONBOARDING_MANAGE,
         PERM_ONBOARDING_SELF, PERM_PAYROLL_READ,
     },
-    subgraph::{
-        require_client_claims, require_tenant_id, resolve_client_employee_id, tenant_db,
-    },
+    subgraph::{require_client_claims, require_tenant_id, resolve_client_employee_id, tenant_db},
     KabiPayError,
 };
-use serde::{Deserialize, Serialize};
+use super::directory_order::{DirectoryCursor, EmployeeDirectorySort};
 use std::future::Future;
 use uuid::Uuid;
 
@@ -30,14 +28,13 @@ use crate::resolvers::types::{
     EmployeeEducationDto, EmployeeEvidenceReviewQueueItemDto, EmployeeIdentityProfileDto,
     EmployeePanRecordDto, EmployeeProfileAccessDto, EmployeeProfileChangeRequestDto,
     EmployeeProfileChangeReviewDetailDto, EmployeeProfileReviewQueueItemDto,
-    EmployeeWorkExperienceDto, EmploymentHistoryRecordDto,
-    MyGuidanceStateDto, OnboardingChecklistItemDto, OrgChartRowDto, SeparationDto,
-    TenantCatalogPermissionDto,
+    EmployeeWorkExperienceDto, EmploymentHistoryRecordDto, MyGuidanceStateDto,
+    OnboardingChecklistItemDto, OrgChartRowDto, SeparationDto, TenantCatalogPermissionDto,
     TenantDirectoryRoleDto, TenantDirectoryUserDto, TenantFileAttachmentDto,
     TenantPermissionScopeDto,
 };
 use sea_orm::{
-    ColumnTrait, Condition, ConnectionTrait, DatabaseConnection, EntityTrait, QueryFilter,
+    ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, QueryFilter,
     QueryOrder, QuerySelect,
 };
 
@@ -47,16 +44,16 @@ use crate::entities::d0008_document_system::employee_document;
 use crate::entities::d0029_file_storage::file_storage;
 use crate::resolvers::scope::{
     assert_employee_in_data_scope, data_scope_employee, employee_in_data_scope,
-    require_any_exact_scope,
-    require_employee_directory_read_all, require_employee_manage_all, require_exact_all_scope,
-    require_exact_permission_scope, require_tenant_rbac_admin, resolve_viewer_employee,
+    require_any_exact_scope, require_employee_directory_read_all, require_employee_manage_all,
+    require_exact_all_scope, require_exact_permission_scope, require_tenant_rbac_admin,
+    resolve_viewer_employee,
 };
 use crate::services::{company_document_service, document_file_service};
 use crate::services::{
     directory_service, document_service, employee_service, employment_history_service,
     guidance_service, offboarding_fnf_service, onboarding_service, org_service,
-    profile_change_service,
-    profile_extras_service, profile_record_service, rbac_admin_service, separation_service,
+    profile_change_service, profile_extras_service, profile_record_service, rbac_admin_service,
+    separation_service,
 };
 
 pub struct QueryRoot;
@@ -96,12 +93,6 @@ enum OnboardingReadAccess {
 enum EmploymentHistoryReadAccess {
     SelfBound,
     TenantWide,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct EmployeeDirectoryCursor {
-    employee_code: String,
-    id: Uuid,
 }
 
 fn employee_target_access(
@@ -182,10 +173,10 @@ fn employment_history_read_access(
     let claims = require_client_claims(ctx)?;
     let is_self_target = claims.employee_id == Some(target_employee_id);
     if !claims.has_any_permission(&[PERM_PAYROLL_READ]) {
-        return Err(KabiPayError::Forbidden(format!(
-            "{PERM_PAYROLL_READ} permission required"
-        ))
-        .into_graphql());
+        return Err(
+            KabiPayError::Forbidden(format!("{PERM_PAYROLL_READ} permission required"))
+                .into_graphql(),
+        );
     }
     match claims.scope_for_permission(PERM_PAYROLL_READ) {
         Some(ScopeType::All) => Ok(EmploymentHistoryReadAccess::TenantWide),
@@ -309,10 +300,7 @@ async fn employee_document_scope_filter(
         ))
         .into_graphql());
     }
-    Err(KabiPayError::Forbidden(format!(
-        "{PERM_EMPLOYEE_READ} permission required"
-    ))
-    .into_graphql())
+    Err(KabiPayError::Forbidden(format!("{PERM_EMPLOYEE_READ} permission required")).into_graphql())
 }
 
 fn require_employee_record_access_candidate(ctx: &Context<'_>) -> Result<()> {
@@ -336,10 +324,10 @@ fn onboarding_read_access(ctx: &Context<'_>) -> Result<OnboardingReadAccess> {
     if manages {
         require_exact_all_scope(ctx, PERM_ONBOARDING_MANAGE)?;
     }
-    Err(KabiPayError::Forbidden(
-        "onboarding:self or onboarding:manage permission required".into(),
+    Err(
+        KabiPayError::Forbidden("onboarding:self or onboarding:manage permission required".into())
+            .into_graphql(),
     )
-    .into_graphql())
 }
 
 fn onboarding_target_access(
@@ -370,24 +358,6 @@ fn onboarding_employee_predicate(
     })
 }
 
-fn decode_employee_directory_cursor(raw: &str) -> Result<EmployeeDirectoryCursor> {
-    let bytes = URL_SAFE_NO_PAD.decode(raw.trim()).map_err(|_| {
-        KabiPayError::Validation("invalid employee directory cursor".into()).into_graphql()
-    })?;
-    serde_json::from_slice(&bytes).map_err(|_| {
-        KabiPayError::Validation("invalid employee directory cursor".into()).into_graphql()
-    })
-}
-
-fn encode_employee_directory_cursor(row: &employee::Model) -> Result<String> {
-    let bytes = serde_json::to_vec(&EmployeeDirectoryCursor {
-        employee_code: row.employee_code.clone(),
-        id: row.id,
-    })
-    .map_err(|error| KabiPayError::from(error).into_graphql())?;
-    Ok(URL_SAFE_NO_PAD.encode(bytes))
-}
-
 async fn list_scoped_directory_page(
     ctx: &Context<'_>,
     db: &DatabaseConnection,
@@ -395,6 +365,7 @@ async fn list_scoped_directory_page(
     scope: ScopeType,
     limit: u64,
     after: Option<&str>,
+    sort: EmployeeDirectorySort,
 ) -> Result<(Vec<employee::Model>, Option<String>)> {
     let viewer = if scope == ScopeType::All {
         None
@@ -418,22 +389,10 @@ async fn list_scoped_directory_page(
             query = query.filter(employee::Column::Id.is_in(ids));
         }
     }
-    if let Some(raw) = after.filter(|value| !value.trim().is_empty()) {
-        let cursor = decode_employee_directory_cursor(raw)?;
-        query = query.filter(
-            Condition::any()
-                .add(employee::Column::EmployeeCode.gt(cursor.employee_code.clone()))
-                .add(
-                    Condition::all()
-                        .add(employee::Column::EmployeeCode.eq(cursor.employee_code))
-                        .add(employee::Column::Id.gt(cursor.id)),
-                ),
-        );
-    }
+    let cursor=after.filter(|value|!value.trim().is_empty()).map(|raw|DirectoryCursor::decode(raw,sort).map_err(KabiPayError::into_graphql)).transpose()?;
+    let query=super::directory_order::ordered_query(query,sort,cursor.as_ref());
     let limit = limit.clamp(1, 100);
     let mut rows = query
-        .order_by_asc(employee::Column::EmployeeCode)
-        .order_by_asc(employee::Column::Id)
         .limit(limit + 1)
         .all(db)
         .await
@@ -444,7 +403,7 @@ async fn list_scoped_directory_page(
     }
     let next_cursor = if has_more {
         rows.last()
-            .map(encode_employee_directory_cursor)
+            .map(|row| DirectoryCursor {version:1,sort,date:Some(row.date_of_joining),code:row.employee_code.clone(),id:row.id}.encode().map_err(KabiPayError::into_graphql))
             .transpose()?
     } else {
         None
@@ -488,33 +447,184 @@ async fn list_scoped_directory_hierarchy(
 
 #[Object]
 impl QueryRoot {
-    async fn company_locations(&self, ctx: &Context<'_>, page: Option<kabipay_common::PageInput>, search: Option<String>, #[graphql(default = true)] active_only: bool) -> Result<super::company_location_types::CompanyLocationPage> {
-        super::company_location_types::require_location_authority(ctx,false)?;
-        let tenant = require_tenant_id(ctx)?; let db = tenant_db(ctx,tenant).await?; let page = page.unwrap_or_default().clamp();
-        let (rows,total) = crate::services::company_location_repository::list(&db,tenant,page,search,active_only).await.map_err(KabiPayError::into_graphql)?;
-        Ok(super::company_location_types::CompanyLocationPage { nodes: rows.into_iter().map(Into::into).collect(), page_info: kabipay_common::PageInfo::compute(page,total) })
+    async fn probation_case(&self,ctx:&Context<'_>,employee_id:ID)->Result<Option<super::probation_workflow::ProbationCase>> { super::probation_workflow::read(ctx,employee_id).await }
+    async fn probation_admission_facts(&self,ctx:&Context<'_>,employee_id:ID)->Result<Option<super::probation_facts::ProbationAdmissionFacts>> { super::probation_facts::read(ctx,employee_id).await }
+    async fn probation_admission_facts_preview(&self,ctx:&Context<'_>,input:super::probation_facts::ProbationAdmissionFactsPreviewInput)->Result<super::probation_facts::ProbationAdmissionFactsPreview> { super::probation_facts::preview(ctx,input).await }
+    async fn legacy_probation_preview(&self,ctx:&Context<'_>,employee_id:ID)->Result<super::probation_workflow::LegacyProbationPreview> { super::probation_workflow::legacy_preview(ctx,employee_id).await }
+    async fn probation_release_reconciliation(&self,ctx:&Context<'_>,employee_id:ID)->Result<Vec<super::probation_workflow::ProbationReleaseYear>> { super::probation_workflow::release_reconciliation(ctx,employee_id).await }
+    async fn latest_probation_policy(&self, ctx: &Context<'_>) -> Result<Option<super::probation_policy::ProbationPolicy>> {
+        super::probation_policy::latest(ctx).await
     }
-    async fn company_location_options(&self, ctx: &Context<'_>, search: Option<String>, #[graphql(default = 50)] limit: u64) -> Result<Vec<super::company_location_types::CompanyLocationOption>> {
-        super::company_location_types::require_location_authority(ctx,true)?;
-        let tenant = require_tenant_id(ctx)?; let db = tenant_db(ctx,tenant).await?;
-        let (rows,_) = crate::services::company_location_repository::list(&db,tenant,kabipay_common::PageInput { page:1, per_page:limit.clamp(1,100) },search,true).await.map_err(KabiPayError::into_graphql)?;
-        Ok(rows.into_iter().map(|r| super::company_location_types::CompanyLocationOption { id:r.id.into(),name:r.name }).collect())
+    async fn probation_review_tasks(&self,ctx:&Context<'_>,after:Option<ID>)->Result<super::probation_tasks::ProbationReviewTaskPage> {
+        super::probation_tasks::tasks(ctx,after).await
     }
-    async fn employee_location_assignment(&self, ctx: &Context<'_>, employee_id: ID) -> Result<super::company_location_types::EmployeeLocationAssignment> {
-        super::company_location_types::require_location_authority(ctx,false)?;
-        let tenant = require_tenant_id(ctx)?; let db = tenant_db(ctx,tenant).await?; let id = parse_uuid(&employee_id,"employeeId")?;
-        let assignment = crate::services::company_location_assignment_reader::read_assignment(&db,tenant,id).await.map_err(KabiPayError::into_graphql)?;
-        let today = kabipay_common::tenant_business_clock::TenantBusinessClock::load(kabipay_common::subgraph::ops_db(ctx)?,tenant).await.map_err(KabiPayError::into_graphql)?.now_date();
-        Ok(super::company_location_types::EmployeeLocationAssignment { employee_id,location_id:assignment.location_id.map(Into::into),location_name:assignment.location_name,effective_from:assignment.effective_from,revision:assignment.revision,business_date:today })
+    async fn probation_delegate_options(&self,ctx:&Context<'_>,case_id:ID)->Result<Vec<super::probation_tasks::ProbationDelegateOption>> {
+        super::probation_tasks::delegates(ctx,case_id).await
     }
-    async fn prejoining_conversion_options(&self, ctx: &Context<'_>, manager_search: Option<String>, manager_offset: Option<i32>) -> Result<async_graphql::Json<serde_json::Value>> { super::prejoining_options::options(ctx, manager_search, manager_offset).await }
-    async fn prejoining_config(&self, ctx: &Context<'_>) -> Result<async_graphql::Json<serde_json::Value>> { super::prejoining::config(ctx).await }
-    async fn prejoining_field_catalog(&self, ctx: &Context<'_>) -> Result<async_graphql::Json<serde_json::Value>> { super::prejoining::catalog(ctx) }
-    async fn prejoining_document_types(&self, ctx: &Context<'_>) -> Result<async_graphql::Json<serde_json::Value>> { super::prejoining::document_types(ctx).await }
-    async fn prejoining_candidates(&self, ctx: &Context<'_>, offset: Option<i32>, limit: Option<i32>, status: Option<String>) -> Result<super::prejoining::PrejoiningPage> { super::prejoining::list(ctx, offset, limit, status).await }
-    async fn prejoining_candidate(&self, ctx: &Context<'_>, id: ID) -> Result<Option<super::prejoining::PrejoiningCandidate>> { super::prejoining::detail(ctx, id).await }
-    async fn prejoining_document(&self, ctx: &Context<'_>, candidate_id: ID, document_id: ID) -> Result<super::prejoining::PrejoiningDocumentContent> { super::prejoining::download(ctx, candidate_id, document_id).await }
-    async fn prejoining_candidates_csv(&self, ctx: &Context<'_>, status: Option<String>) -> Result<String> { super::prejoining::csv(ctx, status).await }
+    async fn probation_workflow_options(&self,ctx:&Context<'_>)->Result<Vec<super::probation_tasks::ProbationWorkflowOption>> {
+        super::probation_tasks::workflows(ctx).await
+    }
+    async fn employee_probation(
+        &self,
+        ctx: &Context<'_>,
+        employee_id: ID,
+    ) -> Result<super::types::EmployeeProbationState> {
+        super::mutation::require_employee_mutation_rbac(ctx)?;
+        let eid = parse_uuid(&employee_id, "employeeId")?;
+        let tenant = require_tenant_id(ctx)?;
+        let db = tenant_db(ctx, tenant).await?;
+        assert_employee_in_data_scope(ctx, &db, tenant, eid).await?;
+        crate::services::probation::read(&db, tenant, eid)
+            .await
+            .map(Into::into)
+            .map_err(KabiPayError::into_graphql)
+    }
+    async fn employee_core_data_csv(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<super::employee_export::EmployeeCoreDataExport> {
+        super::employee_export::export(ctx).await
+    }
+    async fn company_locations(
+        &self,
+        ctx: &Context<'_>,
+        page: Option<kabipay_common::PageInput>,
+        search: Option<String>,
+        #[graphql(default = true)] active_only: bool,
+    ) -> Result<super::company_location_types::CompanyLocationPage> {
+        super::company_location_types::require_location_authority(ctx, false)?;
+        let tenant = require_tenant_id(ctx)?;
+        let db = tenant_db(ctx, tenant).await?;
+        let page = page.unwrap_or_default().clamp();
+        let (rows, total) = crate::services::company_location_repository::list(
+            &db,
+            tenant,
+            page,
+            search,
+            active_only,
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
+        Ok(super::company_location_types::CompanyLocationPage {
+            nodes: rows.into_iter().map(Into::into).collect(),
+            page_info: kabipay_common::PageInfo::compute(page, total),
+        })
+    }
+    async fn company_location_options(
+        &self,
+        ctx: &Context<'_>,
+        search: Option<String>,
+        #[graphql(default = 50)] limit: u64,
+    ) -> Result<Vec<super::company_location_types::CompanyLocationOption>> {
+        super::company_location_types::require_location_authority(ctx, true)?;
+        let tenant = require_tenant_id(ctx)?;
+        let db = tenant_db(ctx, tenant).await?;
+        let (rows, _) = crate::services::company_location_repository::list(
+            &db,
+            tenant,
+            kabipay_common::PageInput {
+                page: 1,
+                per_page: limit.clamp(1, 100),
+            },
+            search,
+            true,
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
+        Ok(rows
+            .into_iter()
+            .map(|r| super::company_location_types::CompanyLocationOption {
+                id: r.id.into(),
+                name: r.name,
+            })
+            .collect())
+    }
+    async fn employee_location_assignment(
+        &self,
+        ctx: &Context<'_>,
+        employee_id: ID,
+    ) -> Result<super::company_location_types::EmployeeLocationAssignment> {
+        super::company_location_types::require_location_authority(ctx, false)?;
+        let tenant = require_tenant_id(ctx)?;
+        let db = tenant_db(ctx, tenant).await?;
+        let id = parse_uuid(&employee_id, "employeeId")?;
+        let assignment =
+            crate::services::company_location_assignment_reader::read_assignment(&db, tenant, id)
+                .await
+                .map_err(KabiPayError::into_graphql)?;
+        let today = kabipay_common::tenant_business_clock::TenantBusinessClock::load(
+            kabipay_common::subgraph::ops_db(ctx)?,
+            tenant,
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?
+        .now_date();
+        Ok(super::company_location_types::EmployeeLocationAssignment {
+            employee_id,
+            location_id: assignment.location_id.map(Into::into),
+            location_name: assignment.location_name,
+            effective_from: assignment.effective_from,
+            revision: assignment.revision,
+            business_date: today,
+        })
+    }
+    async fn prejoining_conversion_options(
+        &self,
+        ctx: &Context<'_>,
+        manager_search: Option<String>,
+        manager_offset: Option<i32>,
+    ) -> Result<async_graphql::Json<serde_json::Value>> {
+        super::prejoining_options::options(ctx, manager_search, manager_offset).await
+    }
+    async fn prejoining_config(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<async_graphql::Json<serde_json::Value>> {
+        super::prejoining::config(ctx).await
+    }
+    async fn prejoining_field_catalog(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<async_graphql::Json<serde_json::Value>> {
+        super::prejoining::catalog(ctx)
+    }
+    async fn prejoining_document_types(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<async_graphql::Json<serde_json::Value>> {
+        super::prejoining::document_types(ctx).await
+    }
+    async fn prejoining_candidates(
+        &self,
+        ctx: &Context<'_>,
+        offset: Option<i32>,
+        limit: Option<i32>,
+        status: Option<String>,
+    ) -> Result<super::prejoining::PrejoiningPage> {
+        super::prejoining::list(ctx, offset, limit, status).await
+    }
+    async fn prejoining_candidate(
+        &self,
+        ctx: &Context<'_>,
+        id: ID,
+    ) -> Result<Option<super::prejoining::PrejoiningCandidate>> {
+        super::prejoining::detail(ctx, id).await
+    }
+    async fn prejoining_document(
+        &self,
+        ctx: &Context<'_>,
+        candidate_id: ID,
+        document_id: ID,
+    ) -> Result<super::prejoining::PrejoiningDocumentContent> {
+        super::prejoining::download(ctx, candidate_id, document_id).await
+    }
+    async fn prejoining_candidates_csv(
+        &self,
+        ctx: &Context<'_>,
+        status: Option<String>,
+    ) -> Result<String> {
+        super::prejoining::csv(ctx, status).await
+    }
 
     /// Dismissal state for the authenticated user's application overview.
     async fn my_guidance_state(&self, ctx: &Context<'_>) -> Result<MyGuidanceStateDto> {
@@ -528,19 +638,42 @@ impl QueryRoot {
         "ok"
     }
 
+    async fn employee_code_policy(&self,ctx:&Context<'_>)->Result<super::employee_controls::EmployeeCodePolicy> {
+        super::employee_controls::read(ctx).await
+    }
+
+    async fn tenant_role_controls(&self,ctx:&Context<'_>)->Result<Vec<super::tenant_roles::TenantRoleControl>> {
+        super::tenant_roles::list(ctx).await
+    }
+    async fn tenant_role_access_configuration(&self,ctx:&Context<'_>,role_id:ID)->Result<super::tenant_roles::TenantRoleAccessConfiguration> {
+        super::tenant_roles::configuration(ctx,role_id).await
+    }
+    async fn tenant_role_revision(&self,ctx:&Context<'_>,role_id:ID)->Result<i64> {
+        require_tenant_rbac_admin(ctx)?;let tenant=require_tenant_id(ctx)?;let db=tenant_db(ctx,tenant).await?;
+        crate::services::tenant_role_lifecycle::revision(&db,tenant,parse_uuid(&role_id,"roleId")?).await.map_err(KabiPayError::into_graphql)
+    }
+
     /// Company directory protected by exact `employee_directory:read=ALL` authority.
     async fn employee_directory_page(
         &self,
         ctx: &Context<'_>,
         #[graphql(default = 100)] limit: u64,
         after: Option<String>,
+        #[graphql(default)] sort: EmployeeDirectorySort,
     ) -> Result<EmployeeDirectoryPageDto> {
         require_employee_directory_read_all(ctx)?;
         let tenant_id = require_tenant_id(ctx)?;
         let db = tenant_db(ctx, tenant_id).await?;
-        let (page_rows, next_cursor) =
-            list_scoped_directory_page(ctx, &db, tenant_id, ScopeType::All, limit, after.as_deref())
-                .await?;
+        let (page_rows, next_cursor) = list_scoped_directory_page(
+            ctx,
+            &db,
+            tenant_id,
+            ScopeType::All,
+            limit,
+            after.as_deref(),
+            sort,
+        )
+        .await?;
         let rows = enrich_directory_entries(&db, tenant_id, page_rows).await?;
         Ok(EmployeeDirectoryPageDto {
             has_more: next_cursor.is_some(),
@@ -609,15 +742,14 @@ impl QueryRoot {
         let tenant_id = require_tenant_id(ctx)?;
         let db = tenant_db(ctx, tenant_id).await?;
         authorize_employee_target(ctx, &db, tenant_id, target_id, access).await?;
-        let rows = profile_change_service::list_requests(
-            &db,
-            tenant_id,
-            target_id,
-            status.as_deref(),
-        )
-        .await
-        .map_err(KabiPayError::into_graphql)?;
-        Ok(rows.into_iter().map(EmployeeProfileChangeRequestDto::from).collect())
+        let rows =
+            profile_change_service::list_requests(&db, tenant_id, target_id, status.as_deref())
+                .await
+                .map_err(KabiPayError::into_graphql)?;
+        Ok(rows
+            .into_iter()
+            .map(EmployeeProfileChangeRequestDto::from)
+            .collect())
     }
 
     /// HR-only masked queue. Sensitive values require the separate detail query.
@@ -643,18 +775,27 @@ impl QueryRoot {
         let employees = employee_service::find_by_ids(&db, tenant_id, &employee_ids)
             .await
             .map_err(KabiPayError::into_graphql)?;
-        let employee_map = employees.into_iter().map(|row| (row.id, row)).collect::<std::collections::HashMap<_, _>>();
+        let employee_map = employees
+            .into_iter()
+            .map(|row| (row.id, row))
+            .collect::<std::collections::HashMap<_, _>>();
         let mut output = Vec::new();
         for row in rows {
-            let Some(employee) = employee_map.get(&row.employee_id) else { continue; };
+            let Some(employee) = employee_map.get(&row.employee_id) else {
+                continue;
+            };
             let has_supporting_document = row.supporting_document_id.is_some();
             output.push(EmployeeProfileReviewQueueItemDto {
                 request: EmployeeProfileChangeRequestDto::from(row),
                 employee_code: employee.employee_code.clone(),
-                employee_name: format!("{} {}", employee.first_name, employee.last_name).trim().to_string(),
+                employee_name: format!("{} {}", employee.first_name, employee.last_name)
+                    .trim()
+                    .to_string(),
                 has_supporting_document,
             });
-            if output.len() >= limit.clamp(1, 100) as usize { break; }
+            if output.len() >= limit.clamp(1, 100) as usize {
+                break;
+            }
         }
         Ok(output)
     }
@@ -672,21 +813,39 @@ impl QueryRoot {
         let request = profile_change_service::find_request(&db, tenant_id, request_id)
             .await
             .map_err(KabiPayError::into_graphql)?
-            .ok_or_else(|| KabiPayError::NotFound { entity: "employeeProfileChangeRequest", id: request_id.to_string() }.into_graphql())?;
+            .ok_or_else(|| {
+                KabiPayError::NotFound {
+                    entity: "employeeProfileChangeRequest",
+                    id: request_id.to_string(),
+                }
+                .into_graphql()
+            })?;
         if request.status != "PENDING" {
-            return Err(KabiPayError::Conflict("protected values are available only while a request is pending".into()).into_graphql());
+            return Err(KabiPayError::Conflict(
+                "protected values are available only while a request is pending".into(),
+            )
+            .into_graphql());
         }
         let employee = employee_service::find_by_id(&db, tenant_id, request.employee_id)
             .await
             .map_err(KabiPayError::into_graphql)?
-            .ok_or_else(|| KabiPayError::NotFound { entity: "employee", id: request.employee_id.to_string() }.into_graphql())?;
-        let (current_values, requested_values) = profile_change_service::review_values(&db, &request)
-            .await
-            .map_err(KabiPayError::into_graphql)?;
+            .ok_or_else(|| {
+                KabiPayError::NotFound {
+                    entity: "employee",
+                    id: request.employee_id.to_string(),
+                }
+                .into_graphql()
+            })?;
+        let (current_values, requested_values) =
+            profile_change_service::review_values(&db, &request)
+                .await
+                .map_err(KabiPayError::into_graphql)?;
         Ok(EmployeeProfileChangeReviewDetailDto {
             request: EmployeeProfileChangeRequestDto::from(request),
             employee_code: employee.employee_code,
-            employee_name: format!("{} {}", employee.first_name, employee.last_name).trim().to_string(),
+            employee_name: format!("{} {}", employee.first_name, employee.last_name)
+                .trim()
+                .to_string(),
             current_values: async_graphql::Json(current_values),
             requested_values: async_graphql::Json(requested_values),
         })
@@ -700,28 +859,81 @@ impl QueryRoot {
         require_employee_manage_all(ctx)?;
         let tenant_id = require_tenant_id(ctx)?;
         let db = tenant_db(ctx, tenant_id).await?;
-        let records = profile_record_service::list_pending_evidence_reviews(&db, tenant_id, limit.clamp(1, 100) as u64, None)
-            .await.map_err(KabiPayError::into_graphql)?;
-        let employee_ids = records.iter().map(|row| row.employee_id()).collect::<Vec<_>>();
-        let employees = employee_service::find_by_ids(&db, tenant_id, &employee_ids).await.map_err(KabiPayError::into_graphql)?;
-        let employee_map = employees.into_iter().map(|row| (row.id, row)).collect::<std::collections::HashMap<_, _>>();
-        let education_ids = records.iter().filter_map(|row| match row { profile_record_service::PendingEvidenceRecord::Education(row) => Some(row.id), _ => None }).collect::<Vec<_>>();
-        let work_ids = records.iter().filter_map(|row| match row { profile_record_service::PendingEvidenceRecord::Work(row) => Some(row.id), _ => None }).collect::<Vec<_>>();
-        let education_evidence = profile_record_service::education_evidence_ids_by_record(&db, tenant_id, &education_ids).await.map_err(KabiPayError::into_graphql)?;
-        let work_evidence = profile_record_service::work_evidence_ids_by_record(&db, tenant_id, &work_ids).await.map_err(KabiPayError::into_graphql)?;
+        let records = profile_record_service::list_pending_evidence_reviews(
+            &db,
+            tenant_id,
+            limit.clamp(1, 100) as u64,
+            None,
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
+        let employee_ids = records
+            .iter()
+            .map(|row| row.employee_id())
+            .collect::<Vec<_>>();
+        let employees = employee_service::find_by_ids(&db, tenant_id, &employee_ids)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
+        let employee_map = employees
+            .into_iter()
+            .map(|row| (row.id, row))
+            .collect::<std::collections::HashMap<_, _>>();
+        let education_ids = records
+            .iter()
+            .filter_map(|row| match row {
+                profile_record_service::PendingEvidenceRecord::Education(row) => Some(row.id),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let work_ids = records
+            .iter()
+            .filter_map(|row| match row {
+                profile_record_service::PendingEvidenceRecord::Work(row) => Some(row.id),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let education_evidence = profile_record_service::education_evidence_ids_by_record(
+            &db,
+            tenant_id,
+            &education_ids,
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
+        let work_evidence =
+            profile_record_service::work_evidence_ids_by_record(&db, tenant_id, &work_ids)
+                .await
+                .map_err(KabiPayError::into_graphql)?;
         let mut output = Vec::new();
         for record in records {
-            let Some(employee) = employee_map.get(&record.employee_id()) else { continue; };
+            let Some(employee) = employee_map.get(&record.employee_id()) else {
+                continue;
+            };
             let (evidence_type, summary, evidence_ids) = match &record {
                 profile_record_service::PendingEvidenceRecord::Education(row) => (
-                    "EDUCATION".to_string(), format!("{} · {}", row.qualification, row.institution), education_evidence.get(&row.id).cloned().unwrap_or_default()),
+                    "EDUCATION".to_string(),
+                    format!("{} · {}", row.qualification, row.institution),
+                    education_evidence.get(&row.id).cloned().unwrap_or_default(),
+                ),
                 profile_record_service::PendingEvidenceRecord::Work(row) => (
-                    "WORK_EXPERIENCE".to_string(), format!("{} · {}", row.role_title, row.company), work_evidence.get(&row.id).cloned().unwrap_or_default()),
+                    "WORK_EXPERIENCE".to_string(),
+                    format!("{} · {}", row.role_title, row.company),
+                    work_evidence.get(&row.id).cloned().unwrap_or_default(),
+                ),
             };
             output.push(EmployeeEvidenceReviewQueueItemDto {
-                record_id: ID(record.record_id().to_string()), employee_id: ID(employee.id.to_string()),
-                employee_code: employee.employee_code.clone(), employee_name: format!("{} {}", employee.first_name, employee.last_name).trim().to_string(),
-                evidence_type, summary, evidence_document_ids: evidence_ids.into_iter().map(|id| ID(id.to_string())).collect(), created_at: record.created_at(),
+                record_id: ID(record.record_id().to_string()),
+                employee_id: ID(employee.id.to_string()),
+                employee_code: employee.employee_code.clone(),
+                employee_name: format!("{} {}", employee.first_name, employee.last_name)
+                    .trim()
+                    .to_string(),
+                evidence_type,
+                summary,
+                evidence_document_ids: evidence_ids
+                    .into_iter()
+                    .map(|id| ID(id.to_string()))
+                    .collect(),
+                created_at: record.created_at(),
             });
         }
         Ok(output)
@@ -741,11 +953,10 @@ impl QueryRoot {
             .await
             .map_err(KabiPayError::into_graphql)?;
         let record_ids = rows.iter().map(|row| row.id).collect::<Vec<_>>();
-        let evidence_by_record = profile_record_service::education_evidence_ids_by_record(
-            &db, tenant_id, &record_ids,
-        )
-        .await
-        .map_err(KabiPayError::into_graphql)?;
+        let evidence_by_record =
+            profile_record_service::education_evidence_ids_by_record(&db, tenant_id, &record_ids)
+                .await
+                .map_err(KabiPayError::into_graphql)?;
         let mut output = Vec::with_capacity(rows.len());
         for row in rows {
             let evidence_ids = evidence_by_record.get(&row.id).cloned().unwrap_or_default();
@@ -768,11 +979,10 @@ impl QueryRoot {
             .await
             .map_err(KabiPayError::into_graphql)?;
         let record_ids = rows.iter().map(|row| row.id).collect::<Vec<_>>();
-        let evidence_by_record = profile_record_service::work_evidence_ids_by_record(
-            &db, tenant_id, &record_ids,
-        )
-        .await
-        .map_err(KabiPayError::into_graphql)?;
+        let evidence_by_record =
+            profile_record_service::work_evidence_ids_by_record(&db, tenant_id, &record_ids)
+                .await
+                .map_err(KabiPayError::into_graphql)?;
         let mut output = Vec::with_capacity(rows.len());
         for row in rows {
             let evidence_ids = evidence_by_record.get(&row.id).cloned().unwrap_or_default();
@@ -891,7 +1101,10 @@ impl QueryRoot {
         let rows = employment_history_service::list_for_employee(&db, tenant_id, eid, limit)
             .await
             .map_err(KabiPayError::into_graphql)?;
-        Ok(rows.into_iter().map(EmploymentHistoryRecordDto::from).collect())
+        Ok(rows
+            .into_iter()
+            .map(EmploymentHistoryRecordDto::from)
+            .collect())
     }
 
     /// Master list of document / policy types defined for the tenant.
@@ -1022,15 +1235,19 @@ impl QueryRoot {
 
     /// Imported nullable fields use the existing employee-target authorization.
     async fn employee_imported_profile(
-        &self, ctx: &Context<'_>, employee_id: ID,
+        &self,
+        ctx: &Context<'_>,
+        employee_id: ID,
     ) -> Result<async_graphql::Json<serde_json::Value>> {
-        let eid=parse_uuid(&employee_id,"employeeId")?;
-        let access=employee_target_access(ctx,eid)?;
-        let tenant_id=require_tenant_id(ctx)?;
-        let db=tenant_db(ctx,tenant_id).await?;
-        authorize_employee_target(ctx,&db,tenant_id,eid,access).await?;
-        crate::services::imported_profile::read(&db,tenant_id,eid).await
-            .map(async_graphql::Json).map_err(KabiPayError::into_graphql)
+        let eid = parse_uuid(&employee_id, "employeeId")?;
+        let access = employee_target_access(ctx, eid)?;
+        let tenant_id = require_tenant_id(ctx)?;
+        let db = tenant_db(ctx, tenant_id).await?;
+        authorize_employee_target(ctx, &db, tenant_id, eid, access).await?;
+        crate::services::imported_profile::read(&db, tenant_id, eid)
+            .await
+            .map(async_graphql::Json)
+            .map_err(KabiPayError::into_graphql)
     }
 
     /// Masked PAN / Aadhaar primary rows for the employee profile.
@@ -1066,7 +1283,8 @@ impl QueryRoot {
         let db = tenant_db(ctx, tenant).await?;
         let page = page.unwrap_or_default().clamp();
         let (rows, total) = crate::services::department_repository::list(&db, tenant, page, search)
-            .await.map_err(KabiPayError::into_graphql)?;
+            .await
+            .map_err(KabiPayError::into_graphql)?;
         Ok(super::department_types::CompanyDepartmentPage {
             nodes: rows.into_iter().map(Into::into).collect(),
             page_info: kabipay_common::PageInfo::compute(page, total),
@@ -1084,7 +1302,8 @@ impl QueryRoot {
         let db = tenant_db(ctx, tenant).await?;
         let page = page.unwrap_or_default().clamp();
         let (rows, total) = crate::services::department_repository::list(&db, tenant, page, search)
-            .await.map_err(KabiPayError::into_graphql)?;
+            .await
+            .map_err(KabiPayError::into_graphql)?;
         Ok(super::department_types::CompanyDepartmentPage {
             nodes: rows.into_iter().map(Into::into).collect(),
             page_info: kabipay_common::PageInfo::compute(page, total),
@@ -1156,9 +1375,16 @@ impl QueryRoot {
             .await
             .map_err(KabiPayError::into_graphql)?;
 
-        let manager_ids:Vec<Uuid>=models.iter().map(|m|m.id).collect();
-        let canonical=crate::services::reporting_display::current_managers(&db,tenant_id,&manager_ids).await.map_err(KabiPayError::into_graphql)?;
-        for model in &mut models {if let Some(manager)=canonical.get(&model.id){model.reporting_manager_id=manager.local_employee_id;}}
+        let manager_ids: Vec<Uuid> = models.iter().map(|m| m.id).collect();
+        let canonical =
+            crate::services::reporting_display::current_managers(&db, tenant_id, &manager_ids)
+                .await
+                .map_err(KabiPayError::into_graphql)?;
+        for model in &mut models {
+            if let Some(manager) = canonical.get(&model.id) {
+                model.reporting_manager_id = manager.local_employee_id;
+            }
+        }
         let mut dept_ids: Vec<Uuid> = models.iter().filter_map(|e| e.department_id).collect();
         dept_ids.sort_unstable();
         dept_ids.dedup();
@@ -1368,7 +1594,10 @@ impl QueryRoot {
         let rows = onboarding_service::list_checklist_for_employee(&db, tenant_id, emp, limit)
             .await
             .map_err(KabiPayError::into_graphql)?;
-        Ok(rows.into_iter().map(OnboardingChecklistItemDto::from).collect())
+        Ok(rows
+            .into_iter()
+            .map(OnboardingChecklistItemDto::from)
+            .collect())
     }
 
     /// Separation / offboarding requests. `onboarding:manage` sees tenant-wide rows;
@@ -1390,7 +1619,9 @@ impl QueryRoot {
 
     /// Recover an uncertain approval without creating a second financial decision.
     async fn exit_approval_operation(
-        &self, ctx: &Context<'_>, separation_id: ID,
+        &self,
+        ctx: &Context<'_>,
+        separation_id: ID,
     ) -> Result<Option<crate::resolvers::types::ExitApprovalOperationDto>> {
         require_exact_all_scope(ctx, PERM_ONBOARDING_MANAGE)?;
         let claims = require_client_claims(ctx)?;
@@ -1398,19 +1629,29 @@ impl QueryRoot {
         let sid = parse_uuid(&separation_id, "separationId")?;
         let db = tenant_db(ctx, tenant).await?;
         let operation = crate::services::finance_operation::latest_for_separation(&db, tenant, sid)
-            .await.map_err(KabiPayError::into_graphql)?;
-        operation.map(|operation| {
-            Ok(crate::resolvers::types::ExitApprovalOperationDto {
-                id: ID(operation.id.to_string()),
-                review_id: ID(operation.review_id.to_string()),
-                state: match operation.state {
-                    kabipay_common::finance_contract::HrOperationState::Registered => "REGISTERED",
-                    kabipay_common::finance_contract::HrOperationState::Committed => "COMMITTED",
-                    kabipay_common::finance_contract::HrOperationState::Cancelled => "CANCELLED",
-                }.to_owned(),
-                can_resume: operation.actor_id == claims.sub,
+            .await
+            .map_err(KabiPayError::into_graphql)?;
+        operation
+            .map(|operation| {
+                Ok(crate::resolvers::types::ExitApprovalOperationDto {
+                    id: ID(operation.id.to_string()),
+                    review_id: ID(operation.review_id.to_string()),
+                    state: match operation.state {
+                        kabipay_common::finance_contract::HrOperationState::Registered => {
+                            "REGISTERED"
+                        }
+                        kabipay_common::finance_contract::HrOperationState::Committed => {
+                            "COMMITTED"
+                        }
+                        kabipay_common::finance_contract::HrOperationState::Cancelled => {
+                            "CANCELLED"
+                        }
+                    }
+                    .to_owned(),
+                    can_resume: operation.actor_id == claims.sub,
+                })
             })
-        }).transpose()
+            .transpose()
     }
 
     /// Department exit clearance items for a separation.
@@ -1430,9 +1671,12 @@ impl QueryRoot {
             sid,
             employee_predicate,
         )
-            .await
-            .map_err(KabiPayError::into_graphql)?;
-        Ok(rows.into_iter().map(ClearanceChecklistItemDto::from).collect())
+        .await
+        .map_err(KabiPayError::into_graphql)?;
+        Ok(rows
+            .into_iter()
+            .map(ClearanceChecklistItemDto::from)
+            .collect())
     }
 
     /// Tenant users for RBAC assignment (`role:manage` / HR admin).
@@ -1477,7 +1721,17 @@ impl QueryRoot {
         let rows = rbac_admin_service::list_permissions(&db, limit)
             .await
             .map_err(KabiPayError::into_graphql)?;
-        Ok(rows.into_iter().map(TenantCatalogPermissionDto::from).collect())
+        let entitlements=super::tenant_roles::entitlements(ctx).await?;
+        let grants=crate::services::tenant_role_delegation::direct_grants(&db,tenant_id,require_client_claims(ctx)?.sub).await.map_err(KabiPayError::into_graphql)?;
+        Ok(rows
+            .into_iter()
+            .map(|permission|(entitlements.allows_module_id(permission.module_id),TenantCatalogPermissionDto::from(permission)))
+            .map(|(module_allowed,mut permission)| {
+                let key=format!("{}:{}",permission.resource,permission.action);
+                permission.supported_scope_types.retain(|scope|module_allowed && entitlements.allows(kabipay_common::entitlements::permission_module(&key)) && grants.get(&key).is_some_and(|ceilings|ceilings.iter().any(|ceiling|crate::services::tenant_role_delegation::scope_covers(ceiling,scope))));
+                permission
+            })
+            .collect())
     }
 
     /// Permission UUIDs granted to a role (`role_permission`).
@@ -1517,7 +1771,10 @@ impl QueryRoot {
         let rows = rbac_admin_service::scopes_for_role(&db, tenant_id, rid)
             .await
             .map_err(KabiPayError::into_graphql)?;
-        Ok(rows.into_iter().map(TenantPermissionScopeDto::from).collect())
+        Ok(rows
+            .into_iter()
+            .map(TenantPermissionScopeDto::from)
+            .collect())
     }
 }
 
@@ -1526,11 +1783,22 @@ async fn enrich_directory_entries(
     tenant_id: Uuid,
     mut rows: Vec<crate::entities::d0007_employee_core::employee::Model>,
 ) -> Result<Vec<EmployeeDirectoryEntryDto>> {
-    if rows.is_empty(){return Ok(vec![]);}
-    let ids:Vec<Uuid>=rows.iter().map(|r|r.id).collect();
-    let organization_managed=crate::services::reporting_display::organization_managed(db,tenant_id).await.map_err(KabiPayError::into_graphql)?;
-    let canonical=crate::services::reporting_display::current_managers(db,tenant_id,&ids).await.map_err(KabiPayError::into_graphql)?;
-    for row in &mut rows {if let Some(manager)=canonical.get(&row.id){row.reporting_manager_id=manager.local_employee_id;}}
+    if rows.is_empty() {
+        return Ok(vec![]);
+    }
+    let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
+    let organization_managed =
+        crate::services::reporting_display::organization_managed(db, tenant_id)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
+    let canonical = crate::services::reporting_display::current_managers(db, tenant_id, &ids)
+        .await
+        .map_err(KabiPayError::into_graphql)?;
+    for row in &mut rows {
+        if let Some(manager) = canonical.get(&row.id) {
+            row.reporting_manager_id = manager.local_employee_id;
+        }
+    }
     let mut department_ids: Vec<Uuid> = rows.iter().filter_map(|row| row.department_id).collect();
     department_ids.sort_unstable();
     department_ids.dedup();
@@ -1557,15 +1825,20 @@ async fn enrich_directory_entries(
     Ok(rows
         .into_iter()
         .map(|row| {
-            let id=row.id;
-            let mut dto=EmployeeDirectoryEntryDto::from_model(
+            let id = row.id;
+            let mut dto = EmployeeDirectoryEntryDto::from_model(
                 row,
                 &department_map,
                 &designation_map,
                 &manager_map,
             );
-            dto.reporting_manager_organization_managed=organization_managed;
-            if let Some(manager)=canonical.get(&id){dto.reporting_manager_name=Some(manager.display_name.clone());dto.reporting_manager_principal_id=Some(ID(manager.principal_id.to_string()));dto.reporting_manager_tenant_id=Some(ID(manager.tenant_id.to_string()));dto.reporting_manager_organization_managed=true;}
+            dto.reporting_manager_organization_managed = organization_managed;
+            if let Some(manager) = canonical.get(&id) {
+                dto.reporting_manager_name = Some(manager.display_name.clone());
+                dto.reporting_manager_principal_id = Some(ID(manager.principal_id.to_string()));
+                dto.reporting_manager_tenant_id = Some(ID(manager.tenant_id.to_string()));
+                dto.reporting_manager_organization_managed = true;
+            }
             dto
         })
         .collect())
@@ -1610,9 +1883,14 @@ pub(crate) async fn enrich_employee_dtos(
     tenant_id: Uuid,
     mut dtos: Vec<EmployeeDto>,
 ) -> Result<Vec<EmployeeDto>> {
-    if dtos.is_empty(){return Ok(vec![]);}
+    if dtos.is_empty() {
+        return Ok(vec![]);
+    }
     fn push_uuid(ids: &mut Vec<Uuid>, id: &Option<ID>) {
-        if let Some(u) = id.as_ref().and_then(|raw| Uuid::parse_str(raw.as_str()).ok()) {
+        if let Some(u) = id
+            .as_ref()
+            .and_then(|raw| Uuid::parse_str(raw.as_str()).ok())
+        {
             ids.push(u);
         }
     }
@@ -1621,10 +1899,27 @@ pub(crate) async fn enrich_employee_dtos(
         ids.dedup();
     }
 
-    let employee_ids:Vec<Uuid>=dtos.iter().filter_map(|d|Uuid::parse_str(d.id.as_str()).ok()).collect();
-    let organization_managed=crate::services::reporting_display::organization_managed(db,tenant_id).await.map_err(KabiPayError::into_graphql)?;
-    let canonical=crate::services::reporting_display::current_managers(db,tenant_id,&employee_ids).await.map_err(KabiPayError::into_graphql)?;
-    for dto in &mut dtos {dto.reporting_manager_organization_managed=organization_managed;if let Some(manager)=Uuid::parse_str(dto.id.as_str()).ok().and_then(|id|canonical.get(&id)){dto.reporting_manager_id=manager.local_employee_id.map(|id|ID(id.to_string()));}}
+    let employee_ids: Vec<Uuid> = dtos
+        .iter()
+        .filter_map(|d| Uuid::parse_str(d.id.as_str()).ok())
+        .collect();
+    let organization_managed =
+        crate::services::reporting_display::organization_managed(db, tenant_id)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
+    let canonical =
+        crate::services::reporting_display::current_managers(db, tenant_id, &employee_ids)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
+    for dto in &mut dtos {
+        dto.reporting_manager_organization_managed = organization_managed;
+        if let Some(manager) = Uuid::parse_str(dto.id.as_str())
+            .ok()
+            .and_then(|id| canonical.get(&id))
+        {
+            dto.reporting_manager_id = manager.local_employee_id.map(|id| ID(id.to_string()));
+        }
+    }
     let mut dept_ids = Vec::new();
     let mut desig_ids = Vec::new();
     let mut user_ids = Vec::new();
@@ -1653,22 +1948,73 @@ pub(crate) async fn enrich_employee_dtos(
         .await
         .map_err(KabiPayError::into_graphql)?;
 
-    use kabipay_db_entities::tenant::{d0006_org_hierarchy::location, d0097_location_working_calendar::employee_location_assignment as assignment};
-    let location_ids: Vec<Uuid> = dtos.iter().filter_map(|d| d.location_id.as_ref().and_then(|id|Uuid::parse_str(id.as_str()).ok())).collect();
-    let location_map: std::collections::HashMap<_,_> = if location_ids.is_empty() { Default::default() } else {
-        location::Entity::find().filter(location::Column::TenantId.eq(tenant_id)).filter(location::Column::Id.is_in(location_ids)).all(db).await.map_err(KabiPayError::from).map_err(KabiPayError::into_graphql)?.into_iter().map(|row|(row.id,row.name)).collect()
+    use kabipay_db_entities::tenant::{
+        d0006_org_hierarchy::location,
+        d0097_location_working_calendar::employee_location_assignment as assignment,
     };
-    let ids: Vec<Uuid> = dtos.iter().filter_map(|d|Uuid::parse_str(d.id.as_str()).ok()).collect();
-    let assignments = if ids.is_empty() { Vec::new() } else {
-        assignment::Entity::find().filter(assignment::Column::TenantId.eq(tenant_id)).filter(assignment::Column::EmployeeId.is_in(ids)).order_by_desc(assignment::Column::EffectiveFrom).all(db).await.map_err(KabiPayError::from).map_err(KabiPayError::into_graphql)?
+    let location_ids: Vec<Uuid> = dtos
+        .iter()
+        .filter_map(|d| {
+            d.location_id
+                .as_ref()
+                .and_then(|id| Uuid::parse_str(id.as_str()).ok())
+        })
+        .collect();
+    let location_map: std::collections::HashMap<_, _> = if location_ids.is_empty() {
+        Default::default()
+    } else {
+        location::Entity::find()
+            .filter(location::Column::TenantId.eq(tenant_id))
+            .filter(location::Column::Id.is_in(location_ids))
+            .all(db)
+            .await
+            .map_err(KabiPayError::from)
+            .map_err(KabiPayError::into_graphql)?
+            .into_iter()
+            .map(|row| (row.id, row.name))
+            .collect()
+    };
+    let ids: Vec<Uuid> = dtos
+        .iter()
+        .filter_map(|d| Uuid::parse_str(d.id.as_str()).ok())
+        .collect();
+    let assignments = if ids.is_empty() {
+        Vec::new()
+    } else {
+        assignment::Entity::find()
+            .filter(assignment::Column::TenantId.eq(tenant_id))
+            .filter(assignment::Column::EmployeeId.is_in(ids))
+            .order_by_desc(assignment::Column::EffectiveFrom)
+            .all(db)
+            .await
+            .map_err(KabiPayError::from)
+            .map_err(KabiPayError::into_graphql)?
     };
     Ok(dtos
         .into_iter()
         .map(|mut d| {
-            d.location_name = d.location_id.as_ref().and_then(|id|Uuid::parse_str(id.as_str()).ok()).and_then(|id|location_map.get(&id).cloned());
-            d.location_assignment_effective_from = Uuid::parse_str(d.id.as_str()).ok().and_then(|id|assignments.iter().find(|row|row.employee_id == id).map(|row|row.effective_from));
-            d=d.with_reference_labels(&dept_map, &desig_map, &user_map, &mgr_map);
-            if let Some(manager)=Uuid::parse_str(d.id.as_str()).ok().and_then(|id|canonical.get(&id)){d.reporting_manager_name=Some(manager.display_name.clone());d.reporting_manager_principal_id=Some(ID(manager.principal_id.to_string()));d.reporting_manager_tenant_id=Some(ID(manager.tenant_id.to_string()));d.reporting_manager_organization_managed=true;}
+            d.location_name = d
+                .location_id
+                .as_ref()
+                .and_then(|id| Uuid::parse_str(id.as_str()).ok())
+                .and_then(|id| location_map.get(&id).cloned());
+            d.location_assignment_effective_from =
+                Uuid::parse_str(d.id.as_str()).ok().and_then(|id| {
+                    assignments
+                        .iter()
+                        .find(|row| row.employee_id == id)
+                        .map(|row| row.effective_from)
+                });
+            d = d.with_reference_labels(&dept_map, &desig_map, &user_map, &mgr_map);
+            if let Some(manager) = Uuid::parse_str(d.id.as_str())
+                .ok()
+                .and_then(|id| canonical.get(&id))
+            {
+                d.reporting_manager_name = Some(manager.display_name.clone());
+                d.reporting_manager_principal_id = Some(ID(manager.principal_id.to_string()));
+                d.reporting_manager_tenant_id = Some(ID(manager.tenant_id.to_string()));
+                d.reporting_manager_organization_managed = true;
+            }
             d
         })
         .collect())
@@ -1687,9 +2033,8 @@ mod tests {
     use kabipay_common::context::{
         ClientClaims, ClientViewerEmployee, CLIENT_JWT_ISSUER, EMPLOYMENT_STATUS_ACTIVE,
         EMPLOYMENT_STATUS_PROBATION, PERM_EMPLOYEE_DIRECTORY_READ, PERM_EMPLOYEE_MANAGE,
-        PERM_EMPLOYEE_READ, PERM_EXPENSE_MANAGE,
-        PERM_NOTIFICATION_READ, PERM_ONBOARDING_MANAGE, PERM_ONBOARDING_SELF, PERM_PAYROLL_READ,
-        PERM_ROLE_MANAGE,
+        PERM_EMPLOYEE_READ, PERM_EXPENSE_MANAGE, PERM_NOTIFICATION_READ, PERM_ONBOARDING_MANAGE,
+        PERM_ONBOARDING_SELF, PERM_PAYROLL_READ, PERM_ROLE_MANAGE,
     };
     use kabipay_common::subgraph::TenantId;
     use sea_orm::entity::prelude::async_trait;
@@ -1709,14 +2054,25 @@ mod tests {
     #[async_trait::async_trait]
     impl ProxyDatabaseTrait for QueueProxy {
         async fn query(&self, statement: Statement) -> std::result::Result<Vec<ProxyRow>, DbErr> {
-            let ownership=statement.sql.starts_with("SELECT organization_reporting_owned");
-            let installed_managers=statement.sql.starts_with("SELECT a.subject_employee_id,a.manager_employee_id,a.manager_principal_id");
+            let ownership = statement
+                .sql
+                .starts_with("SELECT organization_reporting_owned");
+            let installed_managers = statement.sql.starts_with(
+                "SELECT a.subject_employee_id,a.manager_employee_id,a.manager_principal_id",
+            );
             self.statements
                 .lock()
                 .expect("query statement recorder lock")
                 .push(statement);
-            if ownership {return Ok(vec![ProxyRow::new(BTreeMap::from([("managed".into(),false.into())]))]);}
-            if installed_managers {return Ok(vec![]);}
+            if ownership {
+                return Ok(vec![ProxyRow::new(BTreeMap::from([(
+                    "managed".into(),
+                    false.into(),
+                )]))]);
+            }
+            if installed_managers {
+                return Ok(vec![]);
+            }
             Ok(self
                 .query_results
                 .lock()
@@ -1771,7 +2127,10 @@ mod tests {
             ("file_storage_id".into(), model.file_storage_id.into()),
             ("status".into(), model.status.clone().into()),
             ("expiry_date".into(), model.expiry_date.into()),
-            ("workflow_instance_id".into(), model.workflow_instance_id.into()),
+            (
+                "workflow_instance_id".into(),
+                model.workflow_instance_id.into(),
+            ),
             ("uploaded_at".into(), model.uploaded_at.into()),
             ("verified_by".into(), model.verified_by.into()),
             ("verified_at".into(), model.verified_at.into()),
@@ -1814,15 +2173,24 @@ mod tests {
             ("id".into(), model.id.into()),
             ("tenant_id".into(), model.tenant_id.into()),
             ("employee_id".into(), model.employee_id.into()),
-            ("separation_type".into(), model.separation_type.clone().into()),
+            (
+                "separation_type".into(),
+                model.separation_type.clone().into(),
+            ),
             ("resignation_date".into(), model.resignation_date.into()),
             ("last_working_date".into(), model.last_working_date.into()),
             ("reason".into(), model.reason.clone().into()),
             ("status".into(), model.status.clone().into()),
             ("approved_by".into(), model.approved_by.into()),
-            ("workflow_instance_id".into(), model.workflow_instance_id.into()),
+            (
+                "workflow_instance_id".into(),
+                model.workflow_instance_id.into(),
+            ),
             ("offboarded_at".into(), model.offboarded_at.into()),
-            ("offboarding_event_id".into(), model.offboarding_event_id.into()),
+            (
+                "offboarding_event_id".into(),
+                model.offboarding_event_id.into(),
+            ),
             ("created_at".into(), model.created_at.into()),
             ("updated_at".into(), model.updated_at.into()),
         ]))
@@ -1845,11 +2213,7 @@ mod tests {
         ]))
     }
 
-    fn claims(
-        permission: &str,
-        scope: Option<&str>,
-        employee_id: Option<Uuid>,
-    ) -> ClientClaims {
+    fn claims(permission: &str, scope: Option<&str>, employee_id: Option<Uuid>) -> ClientClaims {
         let permission_scopes = scope
             .map(|scope| HashMap::from([(permission.to_string(), scope.to_string())]))
             .unwrap_or_default();
@@ -1874,7 +2238,16 @@ mod tests {
         // FNF moved to the actual Payroll merged root; keep its cross-service
         // authorization regression against its production owner.
         if query.contains("fnfSettlement(") {
-            return Schema::build(kabipay_payroll::resolvers::QueryRoot::default(),EmptyMutation,EmptySubscription).data(TenantId(tenant_id)).data(claims).finish().execute(Request::new(query)).await;
+            return Schema::build(
+                kabipay_payroll::resolvers::QueryRoot::default(),
+                EmptyMutation,
+                EmptySubscription,
+            )
+            .data(TenantId(tenant_id))
+            .data(claims)
+            .finish()
+            .execute(Request::new(query))
+            .await;
         }
         Schema::build(QueryRoot, EmptyMutation, EmptySubscription)
             .data(TenantId(tenant_id))
@@ -1885,7 +2258,11 @@ mod tests {
     }
 
     fn assert_forbidden_before_db(response: &async_graphql::Response, permission: &str) {
-        assert_eq!(response.errors.len(), 1, "unexpected response: {response:?}");
+        assert_eq!(
+            response.errors.len(),
+            1,
+            "unexpected response: {response:?}"
+        );
         let message = &response.errors[0].message;
         assert!(
             message.contains(permission) && message.to_ascii_lowercase().contains("permission"),
@@ -1896,7 +2273,11 @@ mod tests {
     }
 
     fn assert_authorized_before_db(response: &async_graphql::Response) {
-        assert_eq!(response.errors.len(), 1, "unexpected response: {response:?}");
+        assert_eq!(
+            response.errors.len(),
+            1,
+            "unexpected response: {response:?}"
+        );
         let message = &response.errors[0].message;
         assert_eq!(message, "internal server error");
     }
@@ -2260,11 +2641,8 @@ mod tests {
             }
 
             for scope in [None, Some("INVALID")] {
-                let response = execute_query(
-                    claims(required_permission, scope, Some(own_id)),
-                    &query,
-                )
-                .await;
+                let response =
+                    execute_query(claims(required_permission, scope, Some(own_id)), &query).await;
                 assert_forbidden_before_db(&response, required_permission);
             }
 
@@ -2286,9 +2664,13 @@ mod tests {
         let own_id = Uuid::new_v4();
         let other_id = Uuid::new_v4();
         let employee_record_queries = [
-            format!("{{ employeeProfileChangeRequests(employeeId: \"{own_id}\") {{ __typename }} }}"),
+            format!(
+                "{{ employeeProfileChangeRequests(employeeId: \"{own_id}\") {{ __typename }} }}"
+            ),
             format!("{{ employeeEducationRecords(employeeId: \"{own_id}\") {{ __typename }} }}"),
-            format!("{{ employeeWorkExperienceRecords(employeeId: \"{own_id}\") {{ __typename }} }}"),
+            format!(
+                "{{ employeeWorkExperienceRecords(employeeId: \"{own_id}\") {{ __typename }} }}"
+            ),
             format!("{{ employeePrimaryBank(employeeId: \"{own_id}\") {{ __typename }} }}"),
             format!("{{ employeeIdentityProfile(employeeId: \"{own_id}\") {{ __typename }} }}"),
         ];
@@ -2320,12 +2702,10 @@ mod tests {
     async fn salary_history_accepts_only_payroll_self_or_payroll_all() {
         let own_id = Uuid::new_v4();
         let other_id = Uuid::new_v4();
-        let own_query = format!(
-            "{{ employmentHistoryRecords(employeeId: \"{own_id}\") {{ __typename }} }}"
-        );
-        let other_query = format!(
-            "{{ employmentHistoryRecords(employeeId: \"{other_id}\") {{ __typename }} }}"
-        );
+        let own_query =
+            format!("{{ employmentHistoryRecords(employeeId: \"{own_id}\") {{ __typename }} }}");
+        let other_query =
+            format!("{{ employmentHistoryRecords(employeeId: \"{other_id}\") {{ __typename }} }}");
 
         assert_authorized_before_db(
             &execute_query(
@@ -2360,9 +2740,8 @@ mod tests {
     #[tokio::test]
     async fn salary_history_does_not_reuse_malformed_employee_read_grants() {
         let own_id = Uuid::new_v4();
-        let own_query = format!(
-            "{{ employmentHistoryRecords(employeeId: \"{own_id}\") {{ __typename }} }}"
-        );
+        let own_query =
+            format!("{{ employmentHistoryRecords(employeeId: \"{own_id}\") {{ __typename }} }}");
 
         let payroll_all = claims(PERM_PAYROLL_READ, Some("ALL"), Some(own_id));
 
@@ -2399,28 +2778,26 @@ mod tests {
     async fn salary_history_rejects_missing_malformed_and_bounded_admin_scopes() {
         let own_id = Uuid::new_v4();
         let other_id = Uuid::new_v4();
-        let own_query = format!(
-            "{{ employmentHistoryRecords(employeeId: \"{own_id}\") {{ __typename }} }}"
-        );
-        let other_query = format!(
-            "{{ employmentHistoryRecords(employeeId: \"{other_id}\") {{ __typename }} }}"
-        );
+        let own_query =
+            format!("{{ employmentHistoryRecords(employeeId: \"{own_id}\") {{ __typename }} }}");
+        let other_query =
+            format!("{{ employmentHistoryRecords(employeeId: \"{other_id}\") {{ __typename }} }}");
 
         for scope in [None, Some("INVALID"), Some("TEAM"), Some("DEPARTMENT")] {
-            let response = execute_query(
-                claims(PERM_PAYROLL_READ, scope, Some(own_id)),
-                &own_query,
-            )
-            .await;
+            let response =
+                execute_query(claims(PERM_PAYROLL_READ, scope, Some(own_id)), &own_query).await;
             assert_forbidden_before_db(&response, PERM_PAYROLL_READ);
         }
 
-        for scope in [None, Some("INVALID"), Some("SELF"), Some("TEAM"), Some("DEPARTMENT")] {
-            let response = execute_query(
-                claims(PERM_PAYROLL_READ, scope, Some(own_id)),
-                &other_query,
-            )
-            .await;
+        for scope in [
+            None,
+            Some("INVALID"),
+            Some("SELF"),
+            Some("TEAM"),
+            Some("DEPARTMENT"),
+        ] {
+            let response =
+                execute_query(claims(PERM_PAYROLL_READ, scope, Some(own_id)), &other_query).await;
             assert_forbidden_before_db(&response, PERM_PAYROLL_READ);
         }
     }
@@ -2473,9 +2850,7 @@ mod tests {
         assert_forbidden_before_db(
             &execute_query(
                 claims(PERM_ONBOARDING_SELF, Some("SELF"), Some(own_id)),
-                &format!(
-                    "{{ onboardingChecklist(employeeId: \"{other_id}\") {{ __typename }} }}"
-                ),
+                &format!("{{ onboardingChecklist(employeeId: \"{other_id}\") {{ __typename }} }}"),
             )
             .await,
             PERM_ONBOARDING_MANAGE,
@@ -2483,14 +2858,18 @@ mod tests {
         assert_authorized_before_db(
             &execute_query(
                 claims(PERM_ONBOARDING_MANAGE, Some("ALL"), Some(own_id)),
-                &format!(
-                    "{{ onboardingChecklist(employeeId: \"{other_id}\") {{ __typename }} }}"
-                ),
+                &format!("{{ onboardingChecklist(employeeId: \"{other_id}\") {{ __typename }} }}"),
             )
             .await,
         );
 
-        for scope in [None, Some("INVALID"), Some("SELF"), Some("TEAM"), Some("DEPARTMENT")] {
+        for scope in [
+            None,
+            Some("INVALID"),
+            Some("SELF"),
+            Some("TEAM"),
+            Some("DEPARTMENT"),
+        ] {
             let response = execute_query(
                 claims(PERM_ONBOARDING_MANAGE, scope, Some(own_id)),
                 &format!(
@@ -2541,7 +2920,10 @@ mod tests {
         .await
         .expect("out-of-scope targets are hidden");
         assert_eq!(hidden, None);
-        assert!(!load_called.get(), "out-of-scope targets must not be loaded");
+        assert!(
+            !load_called.get(),
+            "out-of-scope targets must not be loaded"
+        );
         assert_eq!(statements.lock().expect("TEAM statements").len(), 1);
     }
 
@@ -2746,7 +3128,9 @@ mod tests {
         .await
         .expect("manager-visible company document lookup");
         assert_eq!(managed, Some(hidden_document));
-        let manage_statements = manage_statements.lock().expect("managed company statements");
+        let manage_statements = manage_statements
+            .lock()
+            .expect("managed company statements");
         assert_eq!(
             manage_statements[0]
                 .values
@@ -2785,9 +3169,7 @@ mod tests {
 
     #[tokio::test]
     async fn offboarding_parent_lookup_returns_uniform_contracts_before_child_reads() {
-        use crate::entities::d0017_onboarding_offboarding::{
-            clearance_checklist, separation,
-        };
+        use crate::entities::d0017_onboarding_offboarding::{clearance_checklist, separation};
 
         let now = Utc::now();
         let employee_id = Uuid::new_v4();
@@ -2877,6 +3259,5 @@ mod tests {
                 .len(),
             1
         );
-
     }
 }

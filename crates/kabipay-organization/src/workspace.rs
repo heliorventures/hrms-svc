@@ -91,7 +91,7 @@ pub(crate) async fn capabilities(
     org: Uuid,
     membership: Uuid,
 ) -> KabiPayResult<BTreeSet<String>> {
-    let rows=tx.query_all(sql("SELECT DISTINCT c.capability_code AS code FROM kabipay_ops.principal_role_binding b JOIN kabipay_ops.organization_role r ON r.id=b.role_id AND r.organization_id=b.organization_id JOIN kabipay_ops.organization_role_capability c ON c.role_id=r.id AND c.organization_id=r.organization_id JOIN kabipay_ops.role_binding_company s ON s.binding_id=b.id AND s.organization_id=b.organization_id JOIN kabipay_ops.organization_company m ON m.id=s.organization_company_id AND m.organization_id=b.organization_id JOIN kabipay_ops.tenant t ON t.id=m.tenant_id WHERE (c.capability_code NOT IN ('payroll:manage','payroll:read','analytics:read','history:read','history:export','employee:manage','role:manage','workflow:manage','onboarding:manage') OR c.employee_scope='ALL') AND b.organization_id=$1 AND b.principal_id=$2 AND b.status='ACTIVE' AND r.status='ACTIVE' AND b.effective_from<=NOW() AND (b.effective_to IS NULL OR NOW()<b.effective_to) AND s.organization_company_id=$3 AND s.activation_status='ACTIVE' AND s.expected_grant_version=b.version AND m.status='ACTIVE' AND m.effective_from<=NOW() AND (m.effective_to IS NULL OR NOW()<m.effective_to) AND t.status='ACTIVE' AND NOT t.is_deleted",vec![org.into(),principal.into(),membership.into()])).await?;
+    let rows=tx.query_all(sql("SELECT DISTINCT c.capability_code AS code FROM kabipay_ops.principal_role_binding b JOIN kabipay_ops.organization_role r ON r.id=b.role_id AND r.organization_id=b.organization_id JOIN kabipay_ops.organization_role_capability c ON c.role_id=r.id AND c.organization_id=r.organization_id JOIN kabipay_ops.role_binding_company s ON s.binding_id=b.id AND s.organization_id=b.organization_id JOIN kabipay_ops.organization_company m ON m.id=s.organization_company_id AND m.organization_id=b.organization_id JOIN kabipay_ops.tenant t ON t.id=m.tenant_id WHERE (c.capability_code NOT IN ('payroll:manage','payroll:read','payroll:prepare','payroll:generate','analytics:read','history:read','history:export','employee:manage','role:manage','workflow:manage','onboarding:manage') OR c.employee_scope='ALL') AND b.organization_id=$1 AND b.principal_id=$2 AND b.status='ACTIVE' AND r.status='ACTIVE' AND b.effective_from<=NOW() AND (b.effective_to IS NULL OR NOW()<b.effective_to) AND s.organization_company_id=$3 AND s.activation_status='ACTIVE' AND s.expected_grant_version=b.version AND m.status='ACTIVE' AND m.effective_from<=NOW() AND (m.effective_to IS NULL OR NOW()<m.effective_to) AND t.status='ACTIVE' AND NOT t.is_deleted",vec![org.into(),principal.into(),membership.into()])).await?;
     let mut caps = rows
         .iter()
         .map(|r| r.try_get("", "code"))
@@ -187,7 +187,7 @@ impl Store {
                     || caps.contains("feedback:write"),
                 can_report: caps.contains("analytics:read"),
                 can_history: caps.contains("history:read"),
-                can_payroll: caps.contains("payroll:manage"),
+                can_payroll: caps.contains("payroll:read"),
             });
         }
         tx.commit().await?;

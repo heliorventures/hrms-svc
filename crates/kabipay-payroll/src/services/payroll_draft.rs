@@ -21,12 +21,22 @@ pub struct DraftEmployee {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PayrollDraft {
     pub cycle_id: Uuid,
+    #[serde(default)]
+    pub year: i32,
+    #[serde(default)]
+    pub month: i32,
     pub revision: i32,
     pub fingerprint: String,
     pub employees: Vec<DraftEmployee>,
     pub can_finalize: bool,
     #[serde(default)]
     pub finalization_block_reason: Option<String>,
+    #[serde(default)]
+    pub review: Option<super::payroll_approval::ReviewState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub register: Option<super::payroll_register::PayrollRegister>,
+    #[serde(default)]
+    pub recalculation_required: bool,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -107,7 +117,7 @@ pub(crate) async fn find_with_date<C: ConnectionTrait>(
             [tenant.into(), id.into()],
         ))
         .await?;
-    let mut draft = row
+    let mut draft: Option<PayrollDraft> = row
         .map(|r| {
             serde_json::from_value(r.try_get::<serde_json::Value>("", "snapshot")?)
                 .map_err(|_| KabiPayError::Internal("stored payroll review is invalid".into()))
@@ -115,7 +125,11 @@ pub(crate) async fn find_with_date<C: ConnectionTrait>(
         .transpose()?;
     if let Some(draft) = &mut draft {
         let cycle = cycle(db, tenant, id).await?;
+        draft.year = cycle.year;
+        draft.month = cycle.month;
         super::payroll_payment_date::refresh(&cycle, draft, current_date);
+        draft.review = super::payroll_approval::load(db, tenant, id, draft.revision).await?;
+        draft.register = Some(super::payroll_register::project(draft)?);
     }
     Ok(draft)
 }
@@ -127,7 +141,8 @@ pub async fn calculate_payroll_cycle(
     id: Uuid,
     expected_revision: Option<i32>,
 ) -> KabiPayResult<PayrollDraft> {
-    let actor = super::payroll_actor::PayrollActor::local(claims, tenant, entitlements)?;
+    let actor = super::payroll_actor::PayrollActor::local_prepare(claims, tenant, entitlements)?;
+    super::payroll_approval::require_claims(claims, tenant, super::payroll_approval::PREPARE)?;
     let txn = db.begin().await?;
     let draft = calculate_in_transaction(&txn, tenant, &actor, id, expected_revision).await?;
     txn.commit().await?;
@@ -144,12 +159,34 @@ pub async fn calculate_in_transaction(
     if actor.tenant != tenant {
         return Err(KabiPayError::Unauthorised);
     }
+    actor.payables()?.revalidate(txn).await?;
     super::loan_recovery::lock(txn, tenant).await?;
     super::payroll_fingerprint::lock_inputs(txn, tenant).await?;
+    kabipay_payables::lock(txn, tenant).await?;
+    let payable_authority = actor.payables()?;
+    payable_authority.revalidate(txn).await?;
+    super::payroll_approval::lock_cycle(txn, tenant, id).await?;
+    super::payroll_approval::require_actor(txn, actor, super::payroll_approval::PREPARE).await?;
     let cycle = cycle(txn, tenant, id).await?;
     ensure_draft(&cycle.status)?;
     let prior = find_with_date(txn, tenant, id, actor.business_date).await?;
-    let revision = next_revision(prior.map(|d| d.revision), expected_revision)?;
+    if let Some(prior) = &prior {
+        super::payroll_approval::ensure_editable(txn, tenant, prior).await?;
+    }
+    let revision = next_revision(prior.as_ref().map(|d| d.revision), expected_revision)?;
+    if let Some(prior) = &prior {
+        kabipay_payables::release_draft(
+            txn,
+            payable_authority,
+            &kabipay_payables::Owner {
+                kind: kabipay_payables::OwnerKind::PayrollDraft,
+                id,
+                revision: prior.revision,
+            },
+            "draft recalculated after reviewed source changes",
+        )
+        .await?;
+    }
     let mut employees = super::payroll_preview::employees_with_actor(
         txn,
         tenant,
@@ -160,30 +197,79 @@ pub async fn calculate_in_transaction(
     .await?;
     for entry in &mut employees {
         if let Some(prepared) = &mut entry.prepared {
-            if let Err(error) = super::loan_recovery::prepare_with_actor(
-                txn,
-                &actor.loans,
-                &cycle,
-                revision,
-                entry.employee_id,
-                prepared,
-            )
-            .await
-            {
+            txn.execute(Statement::from_string(
+                DbBackend::Postgres,
+                "SAVEPOINT payroll_employee_sources",
+            ))
+            .await?;
+            let result = async {
+                super::employee_liability::prepare(
+                    txn,
+                    payable_authority,
+                    &cycle,
+                    revision,
+                    entry.employee_id,
+                    prepared,
+                )
+                .await?;
+                super::loan_recovery::prepare_with_actor(
+                    txn,
+                    &actor.loans,
+                    &cycle,
+                    revision,
+                    entry.employee_id,
+                    prepared,
+                )
+                .await?;
+                super::payroll_lwp_correction::allocate(
+                    txn,
+                    payable_authority,
+                    &cycle,
+                    revision,
+                    entry.employee_id,
+                    prepared,
+                    true,
+                )
+                .await?;
+                super::employee_liability::refresh(prepared)
+            }
+            .await;
+            if let Err(error) = result {
+                txn.execute(Statement::from_string(
+                    DbBackend::Postgres,
+                    "ROLLBACK TO SAVEPOINT payroll_employee_sources",
+                ))
+                .await?;
                 entry.outcome = "REVIEW".into();
                 entry.reason = Some(super::payroll_preview::review_reason(error)?);
                 entry.prepared = None;
             }
+            txn.execute(Statement::from_string(
+                DbBackend::Postgres,
+                "RELEASE SAVEPOINT payroll_employee_sources",
+            ))
+            .await?;
         }
     }
     let mut draft = PayrollDraft {
         cycle_id: id,
+        year: cycle.year,
+        month: cycle.month,
         revision,
-        fingerprint: super::loan_recovery::fingerprint_with_actor(txn, tenant, &actor.loans)
-            .await?,
+        fingerprint: super::loan_recovery::fingerprint_with_actor(
+            txn,
+            tenant,
+            &actor.loans,
+            &cycle,
+            &employees,
+        )
+        .await?,
         employees,
         can_finalize: false,
         finalization_block_reason: None,
+        review: None,
+        register: None,
+        recalculation_required: false,
     };
     super::payroll_payment_date::refresh(&cycle, &mut draft, actor.business_date);
     let value = serde_json::to_value(&draft)
@@ -191,6 +277,7 @@ pub async fn calculate_in_transaction(
     txn.execute(Statement::from_sql_and_values(DbBackend::Postgres,
         "INSERT INTO payroll_draft_calculation(tenant_id,cycle_id,revision,fingerprint,snapshot,calculated_by,calculated_by_principal_id) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(tenant_id,cycle_id) DO UPDATE SET revision=excluded.revision,fingerprint=excluded.fingerprint,snapshot=excluded.snapshot,calculated_by=excluded.calculated_by,calculated_by_principal_id=excluded.calculated_by_principal_id,calculated_at=NOW()",
         [tenant.into(),id.into(),revision.into(),draft.fingerprint.clone().into(),value.into(),actor.local_user.into(),actor.principal.into()])).await?;
+    draft.register = Some(super::payroll_register::project(&draft)?);
     Ok(draft)
 }
 
@@ -204,23 +291,44 @@ pub async fn set_payment_date(
     date: chrono::NaiveDate,
     expected_revision: Option<i32>,
 ) -> KabiPayResult<()> {
-    let actor = super::payroll_actor::PayrollActor::local(claims, tenant, entitlements)?;
+    let actor = super::payroll_actor::PayrollActor::local_prepare(claims, tenant, entitlements)?;
+    super::payroll_approval::require_claims(claims, tenant, super::payroll_approval::PREPARE)?;
     let tx = db.begin().await?;
+    actor.payables()?.revalidate(&tx).await?;
     super::loan_recovery::lock(&tx, tenant).await?;
     super::payroll_fingerprint::lock_inputs(&tx, tenant).await?;
+    kabipay_payables::lock(&tx, tenant).await?;
+    super::payroll_approval::lock_cycle(&tx, tenant, id).await?;
+    super::payroll_approval::require_actor(&tx, &actor, super::payroll_approval::PREPARE).await?;
     let cycle = cycle(&tx, tenant, id).await?;
     ensure_draft(&cycle.status)?;
-    let prior = find_with_date(&tx, tenant, id, actor.business_date)
-        .await?
-        .ok_or_else(|| {
-            KabiPayError::Validation("Calculate a draft before changing its payment date".into())
-        })?;
-    if Some(prior.revision) != expected_revision
-        || super::loan_recovery::fingerprint(&tx, tenant, entitlements).await? != prior.fingerprint
-    {
-        return Err(KabiPayError::Conflict(
-            "Payroll review changed; reload before editing its payment date".into(),
-        ));
+    let prior = find_with_date(&tx, tenant, id, actor.business_date).await?;
+    if let Some(prior) = &prior {
+        super::payroll_approval::ensure_editable(&tx, tenant, prior).await?;
+        if Some(prior.revision) != expected_revision
+            || super::loan_recovery::fingerprint(&tx, tenant, entitlements, prior).await?
+                != prior.fingerprint
+        {
+            return Err(KabiPayError::Conflict(
+                "Payroll review changed; reload before editing its payment date".into(),
+            ));
+        }
+    } else {
+        if cycle.payment_date.is_some() || expected_revision.is_some() {
+            return Err(KabiPayError::Conflict(
+                "Only an undated uncalculated cycle can be repaired without a draft revision".into(),
+            ));
+        }
+        let evidence = tx.query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT 1 AS present FROM payroll_review_state WHERE tenant_id=$1 AND cycle_id=$2 UNION ALL SELECT 1 FROM employee_liability_allocation WHERE tenant_id=$1 AND owner_kind='PAYROLL_DRAFT' AND owner_id=$2 LIMIT 1",
+            [tenant.into(), id.into()],
+        )).await?;
+        if evidence.is_some() {
+            return Err(KabiPayError::Conflict(
+                "Existing payroll review or allocation evidence requires reconciliation".into(),
+            ));
+        }
     }
     let row = tx
         .query_one(Statement::from_sql_and_values(

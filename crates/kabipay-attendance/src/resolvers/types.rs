@@ -7,10 +7,10 @@ use kabipay_common::context::{ClientClaims, ScopeType, PERM_TIMESHEET_APPROVE};
 use kabipay_common::subgraph::{require_tenant_id, tenant_db};
 use kabipay_common::workflow_approval::WorkflowApprovalAuthority;
 use kabipay_common::KabiPayError;
+use kabipay_db_entities::tenant::d0007_employee_core::employee;
 use kabipay_db_entities::tenant::d0010_time_shift_roster::{
     attendance, holiday, holiday_calendar, shift, timesheet_entry, timesheet_week_batch,
 };
-use kabipay_db_entities::tenant::d0007_employee_core::employee;
 use kabipay_db_entities::tenant::d0032_attendance_punch_policy::attendance_punch_policy;
 use rust_decimal::prelude::ToPrimitive;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
@@ -36,8 +36,13 @@ pub struct AttendanceDayWindowDto {
 }
 impl From<crate::services::attendance_day::AttendanceDayWindow> for AttendanceDayWindowDto {
     fn from(w: crate::services::attendance_day::AttendanceDayWindow) -> Self {
-        Self { work_date: w.work_date, starts_at: w.starts_at, ends_at: w.ends_at,
-            timezone: w.timezone, boundary_minutes: w.boundary_minutes }
+        Self {
+            work_date: w.work_date,
+            starts_at: w.starts_at,
+            ends_at: w.ends_at,
+            timezone: w.timezone,
+            boundary_minutes: w.boundary_minutes,
+        }
     }
 }
 #[derive(SimpleObject, Clone, Debug)]
@@ -49,7 +54,11 @@ pub struct AttendanceDayPolicyVersionDto {
 }
 impl From<crate::services::attendance_day::PolicyVersion> for AttendanceDayPolicyVersionDto {
     fn from(v: crate::services::attendance_day::PolicyVersion) -> Self {
-        Self { effective_work_date: v.effective_work_date, boundary_minutes: v.boundary_minutes, timezone: v.timezone }
+        Self {
+            effective_work_date: v.effective_work_date,
+            boundary_minutes: v.boundary_minutes,
+            timezone: v.timezone,
+        }
     }
 }
 #[derive(SimpleObject, Clone, Debug)]
@@ -64,15 +73,32 @@ pub struct AttendanceDayPolicyDto {
     pub current_window: AttendanceDayWindowDto,
 }
 impl AttendanceDayPolicyDto {
-    pub fn from_state(state: crate::services::attendance_day::AttendanceDayPolicy, now: DateTime<Utc>) -> kabipay_common::KabiPayResult<Self> {
-        let current = crate::services::attendance_day::resolve_current_window(&state.versions, now)?;
-        let current_policy = state.versions.iter().find(|v| v.id == current.policy_version_id).cloned()
+    pub fn from_state(
+        state: crate::services::attendance_day::AttendanceDayPolicy,
+        now: DateTime<Utc>,
+    ) -> kabipay_common::KabiPayResult<Self> {
+        let current =
+            crate::services::attendance_day::resolve_current_window(&state.versions, now)?;
+        let current_policy = state
+            .versions
+            .iter()
+            .find(|v| v.id == current.policy_version_id)
+            .cloned()
             .ok_or_else(|| KabiPayError::Internal("attendance active policy missing".into()))?;
-        let pending_policy = state.versions.iter().find(|v| v.effective_work_date > current.work_date).cloned();
-        Ok(Self { revision: state.revision, initialized: state.initialized,
+        let pending_policy = state
+            .versions
+            .iter()
+            .find(|v| v.effective_work_date > current.work_date)
+            .cloned();
+        Ok(Self {
+            revision: state.revision,
+            initialized: state.initialized,
             legacy_activation_pending: state.legacy_activation_pending,
             legacy_activation_date: state.legacy_activation_date,
-            current_policy: current_policy.into(), pending_policy: pending_policy.map(Into::into), current_window: current.into() })
+            current_policy: current_policy.into(),
+            pending_policy: pending_policy.map(Into::into),
+            current_window: current.into(),
+        })
     }
 }
 #[derive(InputObject, Clone, Debug)]
@@ -83,10 +109,15 @@ pub struct ScheduleAttendanceDayPolicyInput {
     pub expected_revision: i64,
 }
 impl ScheduleAttendanceDayPolicyInput {
-    pub fn command(&self) -> kabipay_common::KabiPayResult<crate::services::attendance_day::SchedulePolicyCommand> {
+    pub fn command(
+        &self,
+    ) -> kabipay_common::KabiPayResult<crate::services::attendance_day::SchedulePolicyCommand> {
         Ok(crate::services::attendance_day::SchedulePolicyCommand {
-            expected_revision: self.expected_revision, effective_work_date: self.effective_work_date,
-            boundary_minutes: crate::services::attendance_day::parse_boundary_minutes(&self.boundary_time)?,
+            expected_revision: self.expected_revision,
+            effective_work_date: self.effective_work_date,
+            boundary_minutes: crate::services::attendance_day::parse_boundary_minutes(
+                &self.boundary_time,
+            )?,
         })
     }
 }
@@ -544,7 +575,11 @@ impl TimesheetWeekBatchDto {
             .one(&db)
             .await
             .map_err(|error| KabiPayError::from(error).into_graphql())?
-            .map(|employee| format!("{} {}", employee.first_name, employee.last_name).trim().to_string())
+            .map(|employee| {
+                format!("{} {}", employee.first_name, employee.last_name)
+                    .trim()
+                    .to_string()
+            })
             .filter(|name| !name.is_empty());
         Ok(row)
     }
@@ -665,10 +700,17 @@ pub struct AttendanceAdjustmentPolicyDto {
 #[derive(SimpleObject, Clone, Debug)]
 #[graphql(name = "TimesheetLockPolicy")]
 pub struct TimesheetLockPolicyDto {
+    pub project_assignment_mode: crate::services::timesheet_assignment_policy::ProjectAssignmentMode,
     pub editable_week_span: i64,
     pub lock_approved_entries: bool,
 }
 
+#[derive(SimpleObject, Clone, Debug)]
+#[graphql(name = "TimesheetTaskOption")]
+pub struct TimesheetTaskOptionDto {
+    pub code: String,
+    pub name: String,
+}
 #[derive(SimpleObject, Clone, Debug)]
 #[graphql(name = "TimesheetProjectOption")]
 pub struct TimesheetProjectOptionDto {
@@ -683,6 +725,7 @@ pub struct UpsertAttendanceAdjustmentPolicyInput {
 
 #[derive(InputObject, Clone, Debug)]
 pub struct UpsertTimesheetLockPolicyInput {
+    pub project_assignment_mode: Option<crate::services::timesheet_assignment_policy::ProjectAssignmentMode>,
     pub editable_week_span: i64,
     pub lock_approved_entries: bool,
 }

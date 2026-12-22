@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use chrono::{NaiveDate, Utc};
-use kabipay_common::{KabiPayError, KabiPayResult, PageInfo, PageInput};
 use kabipay_common::client_data_scope::EmployeeScopeFilter;
+use kabipay_common::{KabiPayError, KabiPayResult, PageInfo, PageInput};
 use kabipay_db_entities::tenant::d0006_org_hierarchy::location;
 use kabipay_db_entities::tenant::d0007_employee_core::employee;
 use kabipay_db_entities::tenant::d0022_assets::{
@@ -14,12 +14,13 @@ use sea_orm::prelude::Decimal;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, DatabaseConnection, DbErr, EntityTrait,
-    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait, Select, Set, TransactionTrait,
+    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait, Select, Set,
+    TransactionTrait,
 };
 use uuid::Uuid;
 
 use crate::services::asset_rules::{
-    category_code, optional_identifier, required_text, validate_purchase_value,
+    configuration_details, optional_identifier, required_text, validate_purchase_value,
 };
 
 const ASSET_AVAILABLE: &str = "AVAILABLE";
@@ -71,7 +72,11 @@ fn lower_like(expression: &str, pattern: String) -> sea_orm::sea_query::SimpleEx
     Expr::cust(format!("LOWER({expression})")).like(pattern)
 }
 
-fn normalized_status(value: Option<String>, allowed: &[&str], field: &str) -> KabiPayResult<Option<String>> {
+fn normalized_status(
+    value: Option<String>,
+    allowed: &[&str],
+    field: &str,
+) -> KabiPayResult<Option<String>> {
     let Some(raw) = value else {
         return Ok(None);
     };
@@ -128,7 +133,10 @@ mod db_error_mapping_tests {
         let error = DbErr::Custom(
             "duplicate key violates uq_asset_category_tenant_code_normalized_ci".into(),
         );
-        assert_eq!(map_asset_db_error(error).code(), "ASSET_CATEGORY_CODE_CONFLICT");
+        assert_eq!(
+            map_asset_db_error(error).code(),
+            "ASSET_CATEGORY_CODE_CONFLICT"
+        );
     }
 }
 
@@ -183,8 +191,8 @@ pub async fn list_category_page(
     active_only: bool,
 ) -> KabiPayResult<CategoryPageData> {
     let page = page.clamp();
-    let mut query = asset_category::Entity::find()
-        .filter(asset_category::Column::TenantId.eq(tenant_id));
+    let mut query =
+        asset_category::Entity::find().filter(asset_category::Column::TenantId.eq(tenant_id));
     if active_only {
         query = query.filter(asset_category::Column::IsActive.eq(true));
     }
@@ -285,10 +293,7 @@ fn employee_option_query(tenant_id: Uuid, search: Option<String>) -> Select<empl
         .order_by_asc(employee::Column::Id)
 }
 
-fn allocation_employee_search_query(
-    tenant_id: Uuid,
-    pattern: String,
-) -> Select<employee::Entity> {
+fn allocation_employee_search_query(tenant_id: Uuid, pattern: String) -> Select<employee::Entity> {
     employee::Entity::find()
         .filter(employee::Column::TenantId.eq(tenant_id))
         .filter(
@@ -346,7 +351,8 @@ pub async fn list_asset_page(
             Condition::any()
                 .add(lower_like("name", pattern.clone()))
                 .add(lower_like("COALESCE(asset_tag, '')", pattern.clone()))
-                .add(lower_like("COALESCE(serial_number, '')", pattern)),
+                .add(lower_like("COALESCE(serial_number, '')", pattern.clone()))
+                .add(lower_like("COALESCE(configuration_details, '')", pattern)),
         );
     }
     let total_count = query.clone().count(db).await.map_err(KabiPayError::from)?;
@@ -461,7 +467,8 @@ pub async fn list_allocation_page(
         }
         let mut match_condition = Condition::any();
         if !asset_ids.is_empty() {
-            match_condition = match_condition.add(asset_allocation::Column::AssetId.is_in(asset_ids));
+            match_condition =
+                match_condition.add(asset_allocation::Column::AssetId.is_in(asset_ids));
         }
         if !employee_ids.is_empty() {
             match_condition =
@@ -493,7 +500,10 @@ async fn load_allocation_details(
     if allocations.is_empty() {
         return Ok(Vec::new());
     }
-    let asset_ids = allocations.iter().map(|row| row.asset_id).collect::<Vec<_>>();
+    let asset_ids = allocations
+        .iter()
+        .map(|row| row.asset_id)
+        .collect::<Vec<_>>();
     let employee_ids = allocations
         .iter()
         .map(|row| row.employee_id)
@@ -517,7 +527,10 @@ async fn load_allocation_details(
         .all(db)
         .await
         .map_err(KabiPayError::from)?;
-    let asset_map = assets.into_iter().map(|row| (row.id, row)).collect::<HashMap<_, _>>();
+    let asset_map = assets
+        .into_iter()
+        .map(|row| (row.id, row))
+        .collect::<HashMap<_, _>>();
     let employee_map = employees
         .into_iter()
         .map(|row| (row.id, row))
@@ -529,12 +542,15 @@ async fn load_allocation_details(
     Ok(allocations
         .into_iter()
         .filter_map(|allocation| {
-            asset_map.get(&allocation.asset_id).cloned().map(|asset| AllocationDetail {
-                employee: employee_map.get(&allocation.employee_id).cloned(),
-                return_log: return_map.get(&allocation.id).cloned(),
-                allocation,
-                asset,
-            })
+            asset_map
+                .get(&allocation.asset_id)
+                .cloned()
+                .map(|asset| AllocationDetail {
+                    employee: employee_map.get(&allocation.employee_id).cloned(),
+                    return_log: return_map.get(&allocation.id).cloned(),
+                    allocation,
+                    asset,
+                })
         })
         .collect())
 }
@@ -544,10 +560,9 @@ pub async fn upsert_asset_category(
     tenant_id: Uuid,
     id: Option<Uuid>,
     name: String,
-    code: String,
+    _code: Option<String>,
 ) -> KabiPayResult<asset_category::Model> {
     let name = required_text(&name, "category name")?;
-    let code = category_code(&code)?;
     let txn = db.begin().await.map_err(KabiPayError::from)?;
     let now = Utc::now();
     let saved = if let Some(id) = id {
@@ -565,24 +580,43 @@ pub async fn upsert_asset_category(
         ensure_category_updatable(existing.is_active)?;
         let mut active: asset_category::ActiveModel = existing.into();
         active.name = Set(name);
-        active.code = Set(Some(code));
         active.updated_at = Set(now);
         active.update(&txn).await.map_err(map_asset_db_error)?
     } else {
-        asset_category::ActiveModel {
-            id: Set(Uuid::new_v4()),
-            tenant_id: Set(tenant_id),
-            name: Set(name),
-            code: Set(Some(code)),
-            is_active: Set(true),
-            retired_at: Set(None),
-            retired_by: Set(None),
-            created_at: Set(now),
-            updated_at: Set(now),
+        // Each failed unique insert aborts its transaction; retry with a fresh transaction.
+        drop(txn);
+        for ordinal in 0..1000 {
+            let code = kabipay_common::master_code::master_code_candidate(&name, ordinal, 30)?;
+            let result = asset_category::ActiveModel {
+                id: Set(Uuid::new_v4()),
+                tenant_id: Set(tenant_id),
+                name: Set(name.clone()),
+                code: Set(Some(code)),
+                is_active: Set(true),
+                retired_at: Set(None),
+                retired_by: Set(None),
+                created_at: Set(now),
+                updated_at: Set(now),
+            }
+            .insert(db)
+            .await;
+            match result {
+                Ok(saved) => return Ok(saved),
+                Err(error)
+                    if error
+                        .to_string()
+                        .contains("uq_asset_category_tenant_code_normalized_ci")
+                        || error.to_string().contains("uq_asset_category_tenant_code") =>
+                {
+                    continue
+                }
+                Err(error) => return Err(map_asset_db_error(error)),
+            }
         }
-        .insert(&txn)
-        .await
-        .map_err(map_asset_db_error)?
+        return Err(KabiPayError::ConflictRule {
+            code: "ASSET_CATEGORY_CODE_CONFLICT",
+            message: "unable to allocate an asset category code".into(),
+        });
     };
     txn.commit().await.map_err(KabiPayError::from)?;
     Ok(saved)
@@ -641,6 +675,7 @@ pub async fn upsert_asset(
     category_id: Uuid,
     name: String,
     serial_number: Option<String>,
+    configuration: Option<Option<String>>,
     asset_tag: Option<String>,
     purchase_value: Option<Decimal>,
     purchase_date: Option<NaiveDate>,
@@ -648,6 +683,7 @@ pub async fn upsert_asset(
 ) -> KabiPayResult<asset::Model> {
     let name = required_text(&name, "asset name")?;
     let serial_number = optional_identifier(serial_number);
+    let configuration = configuration.map(configuration_details).transpose()?;
     let asset_tag = optional_identifier(asset_tag);
     let purchase_value = validate_purchase_value(purchase_value)?;
     let txn = db.begin().await.map_err(KabiPayError::from)?;
@@ -696,6 +732,9 @@ pub async fn upsert_asset(
         active.asset_category_id = Set(category_id);
         active.name = Set(name);
         active.serial_number = Set(serial_number);
+        if let Some(configuration) = configuration {
+            active.configuration_details = Set(configuration);
+        }
         active.asset_tag = Set(asset_tag);
         active.purchase_value = Set(purchase_value);
         active.purchase_date = Set(purchase_date);
@@ -709,6 +748,7 @@ pub async fn upsert_asset(
             asset_category_id: Set(category_id),
             name: Set(name),
             serial_number: Set(serial_number),
+            configuration_details: Set(configuration.flatten()),
             asset_tag: Set(asset_tag),
             purchase_value: Set(purchase_value),
             purchase_date: Set(purchase_date),
@@ -819,9 +859,7 @@ pub async fn assign_asset(
         .map_err(KabiPayError::from)?
         .is_some_and(|row| !row.is_deleted && row.status == "ACTIVE");
     if !employee_exists {
-        return Err(KabiPayError::Validation(
-            "select an active employee".into(),
-        ));
+        return Err(KabiPayError::Validation("select an active employee".into()));
     }
     let now = Utc::now();
     let allocation = asset_allocation::ActiveModel {
@@ -832,6 +870,8 @@ pub async fn assign_asset(
         allocated_on: Set(allocated_on),
         expected_return_on: Set(expected_return_on),
         condition_at_allocation: Set(optional_identifier(condition_at_allocation)),
+        accepted_at: Set(None),
+        accepted_by_employee_id: Set(None),
         status: Set(ALLOCATION_ACTIVE.to_string()),
         created_at: Set(now),
         updated_at: Set(now),
@@ -848,6 +888,72 @@ pub async fn assign_asset(
         .map_err(map_asset_db_error)?;
     txn.commit().await.map_err(KabiPayError::from)?;
     Ok((allocation, updated_asset))
+}
+
+pub async fn accept_asset_allocation(
+    db: &DatabaseConnection,
+    tenant_id: Uuid,
+    allocation_id: Uuid,
+    employee_id: Uuid,
+) -> KabiPayResult<(asset_allocation::Model, asset::Model)> {
+    let txn = db.begin().await.map_err(KabiPayError::from)?;
+    // Match return_asset's lock order so acceptance and return serialize.
+    let allocation = asset_allocation::Entity::find()
+        .filter(asset_allocation::Column::TenantId.eq(tenant_id))
+        .filter(asset_allocation::Column::Id.eq(allocation_id))
+        .lock_exclusive()
+        .one(&txn)
+        .await
+        .map_err(KabiPayError::from)?
+        .ok_or_else(|| KabiPayError::NotFound {
+            entity: "asset_allocation",
+            id: allocation_id.to_string(),
+        })?;
+    ensure_acceptance_allowed(allocation.employee_id, employee_id, &allocation.status)?;
+    let asset_row = asset::Entity::find()
+        .filter(asset::Column::TenantId.eq(tenant_id))
+        .filter(asset::Column::Id.eq(allocation.asset_id))
+        .lock_exclusive()
+        .one(&txn)
+        .await
+        .map_err(KabiPayError::from)?
+        .ok_or_else(|| KabiPayError::NotFound {
+            entity: "asset",
+            id: allocation.asset_id.to_string(),
+        })?;
+    if asset_row.status != ASSET_ASSIGNED {
+        return Err(KabiPayError::ConflictRule {
+            code: "ASSET_ACCEPTANCE_CONFLICT",
+            message: "asset is no longer assigned".into(),
+        });
+    }
+    let saved = if allocation.accepted_at.is_some() {
+        allocation
+    } else {
+        let now = Utc::now();
+        let mut active: asset_allocation::ActiveModel = allocation.into();
+        active.accepted_at = Set(Some(now));
+        active.accepted_by_employee_id = Set(Some(employee_id));
+        active.updated_at = Set(now);
+        active.update(&txn).await.map_err(map_asset_db_error)?
+    };
+    txn.commit().await.map_err(KabiPayError::from)?;
+    Ok((saved, asset_row))
+}
+
+fn ensure_acceptance_allowed(assignee: Uuid, actor: Uuid, status: &str) -> KabiPayResult<()> {
+    if assignee != actor {
+        return Err(KabiPayError::Forbidden(
+            "asset is assigned to another employee".into(),
+        ));
+    }
+    if status != ALLOCATION_ACTIVE {
+        return Err(KabiPayError::ConflictRule {
+            code: "ASSET_ACCEPTANCE_CONFLICT",
+            message: "asset allocation is no longer active".into(),
+        });
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -933,6 +1039,20 @@ mod tests {
     use sea_orm::{DbBackend, QueryTrait};
 
     #[test]
+    fn acceptance_requires_current_assignee_and_active_allocation() {
+        let assignee = Uuid::new_v4();
+        assert!(ensure_acceptance_allowed(assignee, assignee, ALLOCATION_ACTIVE).is_ok());
+        assert!(matches!(
+            ensure_acceptance_allowed(assignee, Uuid::new_v4(), ALLOCATION_ACTIVE),
+            Err(KabiPayError::Forbidden(_))
+        ));
+        assert!(matches!(
+            ensure_acceptance_allowed(assignee, assignee, ALLOCATION_RETURNED),
+            Err(KabiPayError::ConflictRule { .. })
+        ));
+    }
+
+    #[test]
     fn asset_and_allocation_scope_predicates_remain_in_sql_before_pagination() {
         let tenant_id = Uuid::new_v4();
         let employee_id = Uuid::new_v4();
@@ -981,15 +1101,21 @@ mod tests {
     #[test]
     fn asset_status_filter_is_case_normalized() {
         assert_eq!(
-            normalized_status(Some(" available ".into()), &[ASSET_AVAILABLE], "asset status")
-                .unwrap(),
+            normalized_status(
+                Some(" available ".into()),
+                &[ASSET_AVAILABLE],
+                "asset status"
+            )
+            .unwrap(),
             Some(ASSET_AVAILABLE.into())
         );
     }
 
     #[test]
     fn asset_status_filter_rejects_unknown_values() {
-        assert!(normalized_status(Some("lost".into()), &[ASSET_AVAILABLE], "asset status").is_err());
+        assert!(
+            normalized_status(Some("lost".into()), &[ASSET_AVAILABLE], "asset status").is_err()
+        );
     }
 
     #[test]

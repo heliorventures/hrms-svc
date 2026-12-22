@@ -3,11 +3,17 @@ mod events;
 mod read;
 mod store;
 use chrono::{DateTime, NaiveDate, Utc};
-pub use events::{acknowledge_financial_events, due_financial_audits};
+pub use events::{
+    acknowledge_financial_events, claim_financial_audit, due_financial_audits,
+    financial_audit_backlog, financial_audit_claim_current, record_financial_audit_failure,
+    FinancialAuditBacklog,
+};
 pub use read::inspect_loan_financials;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-pub use store::{authorize_loan_audit, latest_loan_audit, persist_loan_audit};
+pub use store::{
+    authorize_loan_audit, latest_loan_audit, persist_claimed_loan_audit, persist_loan_audit,
+};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -38,6 +44,7 @@ pub struct RecoverySourceFact {
 }
 #[derive(Clone, Debug)]
 pub struct LoanFinancialFacts {
+    pub employee_revision: i64,
     pub loan_id: Uuid,
     pub employee_id: Uuid,
     pub account_version: i64,

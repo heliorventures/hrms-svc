@@ -18,9 +18,18 @@ fn approval_permission(entity: &str) -> KabiPayResult<&'static str> {
         "TRAVEL_REQUEST" => Ok("travel:approve"),
         "TIMESHEET_WEEK_BATCH" => Ok("timesheet:approve"),
         "LOAN_REQUEST" => Ok("loan:approve"),
+        "PROBATION_CONFIRMATION" => Ok("employee:probation_hr"),
         _ => Err(KabiPayError::Validation(
             "Choose Leave, Expenses, Travel, Timesheets, or Loans for approval.".into(),
         )),
+    }
+}
+
+fn valid_step_permission(entity: &str, permission: &str) -> bool {
+    if entity.eq_ignore_ascii_case("PROBATION_CONFIRMATION") {
+        matches!(permission, "employee:probation_hod" | "employee:probation_hr")
+    } else {
+        approval_permission(&entity.to_ascii_uppercase()).is_ok_and(|expected| expected == permission)
     }
 }
 
@@ -51,6 +60,7 @@ pub struct DefinitionInput {
 pub struct DefinitionStepInput {
     pub step_name: String,
     pub approver_type: String,
+    pub approver_permission: Option<String>,
     pub can_skip: bool,
     pub sla_hours: Option<i32>,
 }
@@ -76,6 +86,13 @@ fn validate_definition(input: &DefinitionInput) -> KabiPayResult<()> {
             ));
         }
         normalize_approver(&step.approver_type)?;
+        if let Some(permission) = &step.approver_permission {
+            if !valid_step_permission(&input.entity_type, &permission.trim().to_ascii_lowercase()) {
+                return Err(KabiPayError::Validation("workflow permission does not match its request type".into()));
+            }
+        } else if input.entity_type.eq_ignore_ascii_case("PROBATION_CONFIRMATION") {
+            return Err(KabiPayError::Validation("probation stages require an explicit permission".into()));
+        }
     }
     Ok(())
 }
@@ -178,7 +195,7 @@ pub async fn save_definition(
             s.step_name.trim().into(),
             Some(s.approver_type),
             None,
-            None,
+            s.approver_permission,
             s.can_skip,
             s.sla_hours,
         )
@@ -199,6 +216,7 @@ mod administration_definition_tests {
             steps: vec![DefinitionStepInput {
                 step_name: "Review".into(),
                 approver_type: approver.into(),
+                approver_permission: None,
                 can_skip: false,
                 sla_hours: Some(24),
             }],
@@ -206,6 +224,10 @@ mod administration_definition_tests {
         assert!(validate_definition(&input("PAYROLL", "ROLE")).is_err());
         assert!(validate_definition(&input("LEAVE_REQUEST", "ANYONE")).is_err());
         assert!(validate_definition(&input("LEAVE_REQUEST", "REPORTING_MANAGER")).is_ok());
+        assert!(valid_step_permission("PROBATION_CONFIRMATION", "employee:probation_hod"));
+        assert!(valid_step_permission("PROBATION_CONFIRMATION", "employee:probation_hr"));
+        assert!(!valid_step_permission("PROBATION_CONFIRMATION", "employee:manage"));
+        assert!(!valid_step_permission("LEAVE_REQUEST", "employee:probation_hr"));
     }
     #[tokio::test]
     async fn invalid_save_fails_before_any_database_use() {
@@ -243,7 +265,8 @@ mod administration_definition_tests {
     #[test]
     fn definition_cannot_select_an_arbitrary_approval_permission() {
         let input = serde_json::json!({"name":"Approval","entity_type":"LEAVE_REQUEST","is_active":true,"steps":[{"step_name":"Review","approver_type":"PERMISSION","approver_permission":"payroll:manage","can_skip":false}]});
-        assert!(serde_json::from_value::<DefinitionInput>(input).is_err());
+        let input = serde_json::from_value::<DefinitionInput>(input).unwrap();
+        assert!(validate_definition(&input).is_err());
     }
 }
 
@@ -414,7 +437,7 @@ pub async fn create_workflow_step(
             "Step order and response time must be positive.".into(),
         ));
     }
-    if approver_permission.as_deref() != Some(approval_permission(&workflow.entity_type)?) {
+    if !approver_permission.as_deref().is_some_and(|permission| valid_step_permission(&workflow.entity_type,permission)) {
         return Err(KabiPayError::Validation(
             "The approver permission must match this workflow's request type.".into(),
         ));

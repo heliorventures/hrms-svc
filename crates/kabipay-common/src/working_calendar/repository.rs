@@ -6,7 +6,7 @@ use kabipay_db_entities::tenant::d0010_time_shift_roster::{
 use kabipay_db_entities::tenant::d0097_location_working_calendar::{
     employee_location_assignment, weekly_off_policy_version, working_calendar_profile,
 };
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
+use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QuerySelect};
 use uuid::Uuid;
 
 use super::{LocationVersion, PolicyVersion, WeeklyOffRule, WorkingCalendarSnapshot};
@@ -42,12 +42,14 @@ pub async fn load_calendar<C: ConnectionTrait + Sync>(
         return Ok(snapshot);
     }
     snapshot.employees = employee::Entity::find()
+        .select_only()
+        .column(employee::Column::Id)
         .filter(employee::Column::TenantId.eq(tenant))
         .filter(employee::Column::Id.is_in(employee_ids.iter().copied()))
+        .into_tuple::<Uuid>()
         .all(db)
         .await?
         .into_iter()
-        .map(|row| row.id)
         .collect();
     if snapshot.employees.len()
         != employee_ids

@@ -25,6 +25,12 @@ pub async fn save<C: ConnectionTrait>(
     id: Uuid,
     visible: bool,
 ) -> KabiPayResult<()> {
+    if !visible {
+        let row = db.query_one(Statement::from_sql_and_values(DbBackend::Postgres, "SELECT code FROM salary_component WHERE tenant_id=$1 AND id=$2", [tenant.into(), id.into()])).await?;
+        if row.is_some_and(|row| row.try_get::<String>("", "code").is_ok_and(|code| super::canonical_components::COMPONENTS.iter().any(|(key, _)| *key == code))) {
+            return Err(KabiPayError::Validation("Statutory Bonus, Performance Bonus and Incentives must remain visible, including at zero".into()));
+        }
+    }
     let result=db.execute(Statement::from_sql_and_values(DbBackend::Postgres,
         "UPDATE salary_component SET show_on_payslip=$3,updated_at=NOW() WHERE tenant_id=$1 AND id=$2",
         [tenant.into(),id.into(),visible.into()])).await?;

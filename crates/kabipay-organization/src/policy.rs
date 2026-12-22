@@ -20,6 +20,8 @@ pub const CATALOG: &[&str] = &[
     "performance:evaluate",
     "performance:manage",
     "payroll:read",
+    "payroll:prepare",
+    "payroll:generate",
     "payroll:manage",
     "analytics:read",
     "history:read",
@@ -41,7 +43,8 @@ pub fn validate_capabilities(capabilities: &[RoleCapability]) -> KabiPayResult<b
             ));
         }
         let central = matches!(capability.code.as_str(), MANAGE | DELEGATE);
-        if central && capability.employee_scope != EmployeeScope::All {
+        if (central || matches!(capability.code.as_str(), "payroll:prepare" | "payroll:generate"))
+            && capability.employee_scope != EmployeeScope::All {
             return Err(KabiPayError::Validation(
                 "organization administration requires ALL metadata scope".into(),
             ));
@@ -57,6 +60,14 @@ mod tests {
         RoleCapability {
             code: code.into(),
             employee_scope: scope,
+        }
+    }
+    #[test]
+    fn payroll_write_catalogue_requires_exact_all_scoped_capabilities() {
+        for code in ["payroll:prepare", "payroll:generate"] {
+            assert!(!validate_capabilities(&[cap(code, EmployeeScope::All)]).unwrap());
+            assert!(validate_capabilities(&[cap(code, EmployeeScope::SelfOnly)]).is_err());
+            assert!(validate_capabilities(&[cap(code, EmployeeScope::Team)]).is_err());
         }
     }
     #[test]

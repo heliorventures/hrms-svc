@@ -9,11 +9,14 @@ use std::{collections::BTreeMap, fmt, io::Read};
 
 pub(crate) const NONURGENT_RECONCILE_SECONDS: i64 = 900;
 
-pub(crate) const JOBS: [(&str, u64); 9] = [
+pub(crate) const JOBS: [(&str, u64); 12] = [
     ("offboarding", 5),
     ("attendance", 60),
     ("surveys", 5),
     ("celebrations", 60),
+    ("probation_reminders", NONURGENT_RECONCILE_SECONDS as u64),
+    ("leave_accrual", NONURGENT_RECONCILE_SECONDS as u64),
+    ("comp_off_automatic", NONURGENT_RECONCILE_SECONDS as u64),
     ("performance_cycles", NONURGENT_RECONCILE_SECONDS as u64),
     ("performance_deadlines", NONURGENT_RECONCILE_SECONDS as u64),
     ("company_upload_expiry", NONURGENT_RECONCILE_SECONDS as u64),

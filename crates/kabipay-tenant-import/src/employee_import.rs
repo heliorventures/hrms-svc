@@ -22,6 +22,7 @@ pub async fn core(
     txn: &DatabaseTransaction,
     row: &ImportEmployee,
     options: &ImportOptions,
+    business_date: chrono::NaiveDate,
 ) -> Result<(Uuid, &'static str)> {
     row.core_ready()?;
     let data = &row.employee;
@@ -51,41 +52,55 @@ pub async fn core(
     let joining = data
         .joining_date
         .ok_or_else(|| anyhow::anyhow!("JOINING_DATE_REQUIRED"))?;
-    let (id, outcome) = if let Some(existing) = found.into_iter().next() {
-        if existing.is_deleted {
-            bail!("DELETED_EMPLOYEE_REQUIRES_REVIEW");
-        }
-        let id = existing.id;
-        if existing.first_name == first
-            && existing.last_name == last
-            && existing.date_of_joining == joining
-        {
-            (id, "UNCHANGED")
+    let (id, outcome) =
+        if let Some(existing) = found.into_iter().next() {
+            if existing.is_deleted {
+                bail!("DELETED_EMPLOYEE_REQUIRES_REVIEW");
+            }
+            let id = existing.id;
+            if existing.first_name == first
+                && existing.last_name == last
+                && existing.date_of_joining == joining
+            {
+                (id, "UNCHANGED")
+            } else {
+                let mut active: employee::ActiveModel = existing.into();
+                active.first_name = Set(first);
+                active.last_name = Set(last);
+                active.date_of_joining = Set(joining);
+                active.updated_at = Set(Utc::now());
+                active.update(txn).await?;
+                (id, "UPDATED")
+            }
         } else {
-            let mut active: employee::ActiveModel = existing.into();
-            active.first_name = Set(first);
-            active.last_name = Set(last);
-            active.date_of_joining = Set(joining);
-            active.updated_at = Set(Utc::now());
-            active.update(txn).await?;
-            (id, "UPDATED")
-        }
-    } else {
-        let new = NewEmployee {
-            employee_code: code.into(),
-            first_name: first,
-            last_name: last,
-            date_of_joining: joining,
-            department_id: None,
-            designation_id: None,
-            reporting_manager_id: None,
-            employment_type: None,
-            status: "ACTIVE".into(),
-            user_id: None,
+            let new = NewEmployee {
+                employee_code: code.into(),
+                first_name: first,
+                last_name: last,
+                date_of_joining: joining,
+                department_id: None,
+                designation_id: None,
+                reporting_manager_id: None,
+                employment_type: data.employment_type.clone(),
+                status: "ACTIVE".into(),
+                user_id: None,
+            };
+            let created = if options.probation_import_mode.as_deref() == Some("HISTORICAL") {
+                let employee_id = Uuid::new_v4();
+                kabipay_employee::services::probation_admission::record_historical_import(
+                    txn, options.tenant_id, employee_id, options.actor_id, business_date, data.employment_type.as_deref(),
+                ).await?;
+                employee_service::create_with_id(txn, options.tenant_id, employee_id, new).await?
+            } else if options.probation_import_mode.as_deref() == Some("NEW_HIRE") {
+                kabipay_employee::services::probation_admission::create_imported_hire(
+                    txn, options.tenant_id, options.actor_id, business_date, new,
+                    options.new_hire_code_override_reason.as_deref().ok_or_else(|| anyhow::anyhow!("NEW_HIRE_CODE_OVERRIDE_REASON_REQUIRED"))?,
+                ).await?
+            } else {
+                bail!("PROBATION_IMPORT_MODE_REQUIRED");
+            };
+            (created.id, "CREATED")
         };
-        let created = employee_service::create(txn, options.tenant_id, new).await?;
-        (created.id, "CREATED")
-    };
     Ok((id, outcome))
 }
 
@@ -141,8 +156,28 @@ pub async fn optional_profile<C: ConnectionTrait>(
                     Value::String(None)
                 }
             });
+            // Imported confirmation is evidence requiring review, never an HR confirmation.
+            // Bump the revision so a concurrent HR action cannot silently overwrite it.
+            let extra = if field == "confirmation_date" {
+                ",confirmation_provenance='UNKNOWN',probation_classification=CASE WHEN probation_classification='NONE' THEN 'UNKNOWN' ELSE probation_classification END,probation_revision=probation_revision+1"
+            } else {
+                ""
+            };
+            let guard = if field == "confirmation_date" {
+                " AND confirmation_provenance <> 'HR_CONFIRMED'"
+            } else {
+                ""
+            };
             let result=db.execute(Statement::from_sql_and_values(DbBackend::Postgres,
-                format!("UPDATE employee SET {column}=$3,updated_at=NOW() WHERE tenant_id=$1 AND id=$2 AND {column} IS DISTINCT FROM $3"),[tenant.into(),id.into(),value])).await?;
+                format!("UPDATE employee SET {column}=$3,updated_at=NOW(){extra} WHERE tenant_id=$1 AND id=$2 AND {column} IS DISTINCT FROM $3{guard}"),[tenant.into(),id.into(),value.clone()])).await?;
+            if field == "confirmation_date" && result.rows_affected() == 0 {
+                let conflicting = db.query_one(Statement::from_sql_and_values(DbBackend::Postgres,
+                    "SELECT 1 AS conflict FROM employee WHERE tenant_id=$1 AND id=$2 AND confirmation_provenance='HR_CONFIRMED' AND confirmation_date IS DISTINCT FROM $3",
+                    [tenant.into(), id.into(), value])).await?.is_some();
+                if conflicting {
+                    bail!("CONFIRMED_PROBATION_REQUIRES_HR_REVIEW");
+                }
+            }
             changed |= result.rows_affected() > 0;
         }
     }

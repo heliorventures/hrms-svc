@@ -1,12 +1,12 @@
 //! Expired guards remain held until Employee supplies an authoritative terminal outcome.
 use super::{
     coordination,
-    http::{hr_read, PayrollSchema},
+    http::{PayrollSchema, hr_read},
 };
 use kabipay_common::{
-    db::{resolve_required_tenant_db, TenantDbCache, TenantDbConfig},
-    finance_contract::{ExitOperationStatus, FinanceAction},
     KabiPayError, KabiPayResult,
+    db::{TenantDbCache, TenantDbConfig, resolve_required_tenant_db},
+    finance_contract::{ExitOperationStatus, FinanceAction},
 };
 use kabipay_db_entities::ops::tenant_database;
 use sea_orm::{
@@ -20,7 +20,11 @@ pub fn start(schema: Arc<PayrollSchema>) {
     tokio::spawn(run(schema));
 }
 
-async fn reconcile_due(db: &DatabaseConnection, ops: &DatabaseConnection, tenant: Uuid) -> KabiPayResult<()> {
+async fn reconcile_due(
+    db: &DatabaseConnection,
+    ops: &DatabaseConnection,
+    tenant: Uuid,
+) -> KabiPayResult<()> {
     let tx = db.begin().await?;
     let pending = kabipay_loans::pending_exit_approvals(&tx, tenant, 5)
         .await
@@ -64,7 +68,12 @@ async fn run(schema: Arc<PayrollSchema>) {
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         ticker.tick().await;
-        if !schema.data::<kabipay_common::service_lifecycle::Readiness>().is_some_and(|state| state.is_ready()) { continue; }
+        if !schema
+            .data::<kabipay_common::service_lifecycle::Readiness>()
+            .is_some_and(|state| state.is_ready())
+        {
+            continue;
+        }
         if sweep(&schema).await.is_err() {
             tracing::warn!("Private Finance reconciliation requires review");
         }
@@ -83,10 +92,11 @@ async fn sweep(schema: &PayrollSchema) -> KabiPayResult<()> {
     })?;
     let mut page = 0;
     loop {
-        let mut query = tenant_database::Entity::find()
-            .filter(tenant_database::Column::IsActive.eq(true));
+        let mut query =
+            tenant_database::Entity::find().filter(tenant_database::Column::IsActive.eq(true));
         if cache.is_company_runtime() {
-            query = query.filter(tenant_database::Column::TenantId.is_in(cache.configured_tenant_ids()));
+            query = query
+                .filter(tenant_database::Column::TenantId.is_in(cache.configured_tenant_ids()));
         }
         let rows = query
             .order_by_asc(tenant_database::Column::Id)
@@ -102,7 +112,7 @@ async fn sweep(schema: &PayrollSchema) -> KabiPayResult<()> {
                         .await
                         .is_err()
                     {
-                        tracing::warn!("Loan financial reconciliation requires review");
+                        tracing::warn!(tenant_id = %row.tenant_id, "Loan financial reconciliation could not complete; check tenant database and worker grants");
                     }
                     if kabipay_common::finance_contract::service_secret().is_ok()
                         && reconcile_due(&db, ops, row.tenant_id).await.is_err()
@@ -110,7 +120,9 @@ async fn sweep(schema: &PayrollSchema) -> KabiPayResult<()> {
                         tracing::warn!("A private exit approval remains pending reconciliation");
                     }
                 }
-                Err(_) => tracing::warn!("Private Finance cannot resolve a tenant connection"),
+                Err(_) => {
+                    tracing::warn!(tenant_id = %row.tenant_id, "Private Finance cannot resolve a tenant connection")
+                }
             }
         }
         if !more {

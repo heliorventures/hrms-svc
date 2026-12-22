@@ -21,6 +21,7 @@ pub async fn set_role_access_for_actor(
         Some(permission_ids),
         Some(scopes),
         actor,
+        None,
     )
     .await
 }
@@ -32,6 +33,7 @@ pub(super) async fn replace_access(
     permission_ids: Option<Vec<Uuid>>,
     scopes: Option<Vec<(String, String, String)>>,
     actor: Option<Uuid>,
+    control: Option<AccessControl<'_>>,
 ) -> KabiPayResult<()> {
     let tx = db.begin().await?;
     let result: KabiPayResult<()> = async {
@@ -54,6 +56,11 @@ pub(super) async fn replace_access(
         let catalog = if all_ids.is_empty() { Vec::new() } else {
             permission::Entity::find().filter(permission::Column::Id.is_in(all_ids)).all(&tx).await?
         };
+        if let Some(control)=control.as_ref() {
+            if catalog.iter().any(|permission|selected_ids.contains(&permission.id) && !control.entitlements.allows_module_id(permission.module_id)) {
+                return Err(KabiPayError::Forbidden("selected permission is outside the company's entitled catalogue".into()));
+            }
+        }
         let keys_by_id = catalog.into_iter().map(|p| (p.id, format!("{}:{}", p.resource, p.action))).collect::<HashMap<_, _>>();
         let selected = selected_ids.iter().map(|id| keys_by_id.get(id).cloned()
             .ok_or_else(|| KabiPayError::NotFound { entity: "permission", id: id.to_string() }))
@@ -73,6 +80,15 @@ pub(super) async fn replace_access(
             (resource.trim().to_string(), action.trim().to_string(), scope.trim().to_ascii_uppercase()))
             .collect::<Vec<_>>();
         validate_access(&selected, &scopes, &retained_inactive).map_err(KabiPayError::Validation)?;
+        if let Some(control)=control.as_ref() {
+            super::super::tenant_role_lifecycle::lock_revision(&tx,tenant,role_id,Some(control.expected_revision)).await?;
+            let users=tx.query_all(kabipay_organization_tenant::statement("SELECT u.id FROM \"user\" u JOIN user_role ur ON ur.user_id=u.id WHERE u.tenant_id=$1 AND ur.role_id=$2 AND NOT u.is_deleted",vec![tenant.into(),role_id.into()])).await?
+                .into_iter().map(|row|row.try_get("","id").map_err(KabiPayError::from)).collect::<KabiPayResult<Vec<Uuid>>>()?;
+            super::super::tenant_role_delegation::validate_for_recipients(&tx,tenant,control.actor,&scopes,&users,control.entitlements).await?;
+            // Explicitly audit retained inactive permissions too; none become active.
+            super::super::tenant_role_lifecycle::audit(&tx,tenant,Some(role_id),control.actor,"ACCESS",&control.reason,
+                serde_json::json!({"previousPermissionIds":previous_ids,"permissionIds":selected_ids,"scopes":scopes})).await?;
+        }
 
         role_permission::Entity::delete_many().filter(role_permission::Column::RoleId.eq(role_id)).exec(&tx).await?;
         permission_scope::Entity::delete_many()
@@ -104,4 +120,16 @@ pub(super) async fn replace_access(
             Err(error)
         }
     }
+}
+
+pub struct AccessControl<'a> {
+    pub actor:Uuid,pub entitlements:&'a kabipay_common::entitlements::Entitlements,
+    pub expected_revision:i64,pub reason:String,
+}
+pub async fn set_role_access_controlled(
+    db:&DatabaseConnection,tenant:Uuid,role_id:Uuid,permission_ids:Option<Vec<Uuid>>,
+    scopes:Option<Vec<(String,String,String)>>,control:AccessControl<'_>,
+)->KabiPayResult<()> {
+    super::super::employee_code_service::validate_reason(Some(&control.reason))?;
+    replace_access(db,tenant,role_id,permission_ids,scopes,Some(control.actor),Some(control)).await
 }

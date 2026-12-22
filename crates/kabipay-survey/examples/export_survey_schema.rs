@@ -1,7 +1,13 @@
-//! Prints the locally compiled survey schema without starting a server or accessing data.
-use async_graphql::{EmptySubscription, Schema};
+//! Export the actual survey schema without database or server startup.
+#![allow(dead_code)]
 use kabipay_survey::resolvers::{MutationRoot, QueryRoot};
 
 fn main() {
-    println!("{}", Schema::build(QueryRoot, MutationRoot, EmptySubscription).finish().sdl());
+    print!(
+        "{}",
+        async_graphql::Schema::build(QueryRoot, MutationRoot, async_graphql::EmptySubscription)
+            .enable_federation()
+            .finish()
+            .sdl()
+    );
 }

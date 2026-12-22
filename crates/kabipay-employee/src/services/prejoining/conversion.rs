@@ -1,13 +1,25 @@
 //! One-transaction conversion into employee, account and private document records.
 use super::*;
 
+async fn require_confirmation_authority(tx: &DatabaseTransaction, tenant: Uuid, actor: Uuid) -> Result<()> {
+    use crate::services::employee_code_service as codes;
+    crate::services::rbac_admin_service::require_fresh_direct_rbac_admin(tx, tenant, actor).await?;
+    codes::require_current_resource_permission(tx, tenant, actor, "prejoining", "review").await?;
+    match codes::require_current_permission(tx, tenant, actor, "write").await {
+        Ok(()) => {},
+        Err(Error::Forbidden(_)) => codes::require_current_permission(tx, tenant, actor, "manage").await?,
+        Err(error) => return Err(error),
+    }
+    Ok(())
+}
+
 /// Preserve joined replay before credential validation, with fresh admission
 /// before the candidate lookup. Conversion checks again in its write transaction.
 pub async fn find_for_confirmation(db: &DatabaseConnection, tenant: Uuid, id: Uuid, actor: Uuid)
     -> Result<Option<candidate::Model>> {
     let tx = db.begin().await?;
     let result = async {
-        crate::services::rbac_admin_service::require_fresh_direct_rbac_admin(&tx, tenant, actor).await?;
+        require_confirmation_authority(&tx, tenant, actor).await?;
         find(&tx, tenant, id).await
     }.await;
     match result {
@@ -18,9 +30,9 @@ pub async fn find_for_confirmation(db: &DatabaseConnection, tenant: Uuid, id: Uu
 
 pub async fn confirm(db: &DatabaseConnection, tenant: Uuid, id: Uuid,
     revision: i32, actor: Uuid, mut data: NewEmployee,
-    mut login: NewLoginAccount) -> Result<candidate::Model> {
+    mut login: NewLoginAccount, business_date: NaiveDate) -> Result<candidate::Model> {
     let tx = db.begin().await?;
-    if let Err(error) = crate::services::rbac_admin_service::require_fresh_direct_rbac_admin(&tx, tenant, actor).await {
+    if let Err(error) = require_confirmation_authority(&tx, tenant, actor).await {
         tx.rollback().await?;
         return Err(error);
     }
@@ -45,9 +57,7 @@ pub async fn confirm(db: &DatabaseConnection, tenant: Uuid, id: Uuid,
     data.status = "ACTIVE".into();
     data.user_id = None;
     login.email = text("email");
-    if data.employee_code.trim().is_empty() || data.employee_code.len() > 50 {
-        return Err(validation("employeeCode must contain 1–50 characters"));
-    }
+    crate::services::employee_code_service::require_automatic_code(&data.employee_code)?;
     use kabipay_db_entities::tenant::d0006_org_hierarchy::{
         department, designation,
     };
@@ -67,9 +77,22 @@ pub async fn confirm(db: &DatabaseConnection, tenant: Uuid, id: Uuid,
                 v.chars().count() > 50 || v.chars().any(char::is_control)) {
         return Err(validation("invalid employmentType"));
     }
+    crate::services::employee_code_service::lock_allocation(&tx, tenant).await?;
+    data.employee_code = crate::services::employee_code_service::allocate(&tx, tenant, None).await?;
+    let decision = crate::services::probation_admission::decide(&tx, tenant, business_date, data.employment_type.as_deref()).await?;
+    let employee_id = Uuid::new_v4();
+    let admission_id = crate::services::probation_admission::record(&tx, tenant, employee_id, crate::services::probation_admission::Actor::Local(actor), &decision).await?;
+    data.status = if decision.required { "PROBATION" } else { "ACTIVE" }.into();
     let created =
-        employee_service::create_with_login_in_transaction(&tx, tenant, data,
+        employee_service::create_with_login_and_id_in_transaction(&tx, tenant, employee_id, data,
                     login).await?;
+    if decision.required {
+        crate::services::probation_case::start_admitted(&tx, tenant, Some(actor), employee_id, business_date, decision.policy_id, admission_id).await?;
+    }
+    crate::services::employee_code_service::audit_automatic_allocation(
+        &tx, tenant, created.id, actor,
+        json!({"employeeCode": created.employee_code, "source": "prejoining", "candidateId": id}),
+    ).await?;
     let mut employee:
             kabipay_db_entities::tenant::d0007_employee_core::employee::ActiveModel =
         created.clone().into();

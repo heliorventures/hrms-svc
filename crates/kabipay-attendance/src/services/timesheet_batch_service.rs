@@ -297,8 +297,10 @@ pub async fn submit_timesheet_week(
     assert_monday(week_start)?;
     let (mon, sun) = week_monday_sunday(week_start);
 
-    timesheet_policy::assert_work_date_allowed_for_entry(db, tenant_id, sun).await?;
-    timesheet_policy::assert_week_hours_for_submission(db, tenant_id, employee_id, mon).await?;
+    let txn = db.begin().await?;
+    super::timesheet_assignment_policy::lock_employee_use(&txn, tenant_id, employee_id).await?;
+    timesheet_policy::assert_work_date_allowed_for_entry(&txn, tenant_id, sun).await?;
+    timesheet_policy::assert_week_hours_for_submission(&txn, tenant_id, employee_id, mon).await?;
 
     let dup = timesheet_week_batch::Entity::find()
         .filter(timesheet_week_batch::Column::TenantId.eq(tenant_id))
@@ -308,7 +310,7 @@ pub async fn submit_timesheet_week(
             BATCH_PENDING.to_string(),
             BATCH_APPROVED.to_string(),
         ]))
-        .one(db)
+        .one(&txn)
         .await?;
     if dup.is_some() {
         return Err(KabiPayError::Validation(
@@ -324,7 +326,7 @@ pub async fn submit_timesheet_week(
         .filter(timesheet_entry::Column::WorkDate.lte(sun))
         .filter(timesheet_entry::Column::Status.eq(ENTRY_DRAFT))
         .filter(timesheet_entry::Column::BatchId.is_null())
-        .all(db)
+        .lock_exclusive().all(&txn)
         .await?;
 
     if drafts.is_empty() {
@@ -333,7 +335,10 @@ pub async fn submit_timesheet_week(
         ));
     }
 
-    let txn = db.begin().await?;
+    for row in &drafts {
+        super::timesheet_assignment_policy::assert_entry_catalogue(&txn, tenant_id, employee_id, row.project_code.as_deref(), row.description.as_deref()).await?;
+    }
+
     let now = Utc::now();
     let existing_batch = timesheet_week_batch::Entity::find()
         .filter(timesheet_week_batch::Column::TenantId.eq(tenant_id))

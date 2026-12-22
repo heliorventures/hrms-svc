@@ -1,37 +1,33 @@
 //! FNF readiness and recovery posting must use the same operation snapshot.
 use super::*;
 use crate::metadata_test_support::{claims, metadata};
-use kabipay_common::{finance_contract::ExitSubject, KabiPayError};
+use kabipay_common::{KabiPayError, finance_contract::ExitSubject};
 use kabipay_loans::{LoanModuleError, PostRecoveriesInput, RecoveryQuote};
 use sea_orm::{
-    entity::prelude::async_trait, Database, DatabaseConnection, DbBackend, DbErr,
-    ProxyDatabaseTrait, ProxyExecResult, ProxyRow, Statement, TransactionTrait,
+    Database, DatabaseConnection, DbBackend, DbErr, ProxyDatabaseTrait, ProxyExecResult, ProxyRow,
+    Statement, TransactionTrait, entity::prelude::async_trait,
 };
 use std::{collections::BTreeMap, sync::Arc};
 use uuid::Uuid;
 
-#[derive(Debug)]
-struct Company {
-    fnf: ProxyRow,
-    review: ProxyRow,
+fn fnf_actor(tenant: Uuid) -> kabipay_common::context::ClientClaims {
+    let mut actor = claims(tenant);
+    for permission in ["payroll:fnf_recovery"] {
+        actor.permissions.push(permission.into());
+        actor
+            .permission_scopes
+            .insert(permission.into(), "ALL".into());
+    }
+    actor
 }
+
+#[derive(Debug)]
+struct Company;
 #[async_trait::async_trait]
 impl ProxyDatabaseTrait for Company {
     async fn query(&self, statement: Statement) -> Result<Vec<ProxyRow>, DbErr> {
         let sql = statement.to_string();
-        if sql.starts_with("SELECT pg_advisory_xact_lock(") {
-            return Ok(vec![]);
-        }
         assert!(!sql.contains("kabipay_ops"), "company queried metadata");
-        if sql.contains("FROM \"fnf_settlement\"") {
-            return Ok(vec![self.fnf.clone()]);
-        }
-        if sql.contains("FROM \"fnf_financial_review\"") {
-            return Ok(vec![self.review.clone()]);
-        }
-        if sql.contains("FROM \"fnf_payout_source\"") {
-            return Ok(vec![]);
-        }
         Err(DbErr::Custom("passed the snapshot future-date gate".into()))
     }
     async fn execute(&self, statement: Statement) -> Result<ProxyExecResult, DbErr> {
@@ -49,12 +45,10 @@ impl ProxyDatabaseTrait for Company {
 }
 
 async fn company(
-    tenant: Uuid,
     subject: &ExitSubject,
     date: chrono::NaiveDate,
     nonempty: bool,
 ) -> (DatabaseConnection, RecoveryQuote) {
-    let now = chrono::Utc::now();
     let fnf = Uuid::new_v4();
     let lines = if nonempty {
         vec![serde_json::json!({
@@ -75,83 +69,14 @@ async fn company(
         "fingerprint": "reviewed", "fnf_limits": {}
     }))
     .unwrap();
-    let snapshot = serde_json::json!({
-        "input": { "separationId": subject.separation_id, "valueDate": date,
-            "currency": {"code":"INR", "minorUnits":2}, "exitReviewId": null,
-            "financialApprovalReference": "reviewed", "sources": [],
-            "loanDecision": {"reason":"reviewed", "loans":[]}, "legacyReview":null },
-        "separationFingerprint": "source", "loanStateFingerprint": "state",
-        "exposure": {"employeeId":subject.employee_id, "asOf":date, "settlementDate":date,
-            "employeeRevision":0, "loans":[], "fingerprint":"exposure"},
-        "recoveryQuote": quote, "availablePayout":"0", "eligiblePayout":"0", "otherRecoveries":"0",
-        "loanRecovered":"0", "employeePayout":"0", "residualLoanReceivable":"0"
-    });
-    let fnf_row = ProxyRow::new(BTreeMap::from([
-        ("id".into(), fnf.into()),
-        ("tenant_id".into(), tenant.into()),
-        ("separation_id".into(), subject.separation_id.into()),
-        ("status".into(), "DRAFT".into()),
-        ("created_at".into(), now.into()),
-        ("updated_at".into(), now.into()),
-        ("processed_by".into(), Option::<Uuid>::None.into()),
-        (
-            "processed_at".into(),
-            Option::<chrono::DateTime<chrono::Utc>>::None.into(),
-        ),
-        (
-            "leave_encashment".into(),
-            Some(rust_decimal::Decimal::ZERO).into(),
-        ),
-        (
-            "gratuity_amount".into(),
-            Some(rust_decimal::Decimal::ZERO).into(),
-        ),
-        (
-            "bonus_payable".into(),
-            Some(rust_decimal::Decimal::ZERO).into(),
-        ),
-        (
-            "recovery_amount".into(),
-            Some(rust_decimal::Decimal::ZERO).into(),
-        ),
-        (
-            "net_payable".into(),
-            Some(rust_decimal::Decimal::ZERO).into(),
-        ),
-    ]));
-    let review = ProxyRow::new(BTreeMap::from([
-        ("id".into(), Uuid::new_v4().into()),
-        ("tenant_id".into(), tenant.into()),
-        ("fnf_id".into(), fnf.into()),
-        ("revision".into(), 1i64.into()),
-        ("input_hash".into(), "reviewed".into()),
-        ("snapshot".into(), snapshot.into()),
-        ("created_at".into(), now.into()),
-        ("updated_at".into(), now.into()),
-        (
-            "finalized_at".into(),
-            Option::<chrono::DateTime<chrono::Utc>>::None.into(),
-        ),
-        ("actor_id".into(), Uuid::new_v4().into()),
-        ("employee_id".into(), subject.employee_id.into()),
-        ("value_date".into(), date.into()),
-        ("currency".into(), "INR".into()),
-        ("minor_units".into(), 2i32.into()),
-    ]));
-    let db = Database::connect_proxy(
-        DbBackend::Postgres,
-        Arc::new(Box::new(Company {
-            fnf: fnf_row,
-            review,
-        })),
-    )
-    .await
-    .unwrap();
+    let db = Database::connect_proxy(DbBackend::Postgres, Arc::new(Box::new(Company)))
+        .await
+        .unwrap();
     (db, quote)
 }
 
 #[tokio::test]
-async fn future_fnf_gate_and_posting_agree_even_if_a_second_clock_has_advanced() {
+async fn future_fnf_gate_and_posting_share_the_frozen_operation_date() {
     for nonempty in [false, true] {
         let tenant = Uuid::new_v4();
         let context = metadata(tenant, true).await;
@@ -163,9 +88,15 @@ async fn future_fnf_gate_and_posting_agree_even_if_a_second_clock_has_advanced()
             status: "APPROVED".into(),
             fingerprint: "source".into(),
         };
-        let claims = claims(tenant);
-        let (db, quote) = company(tenant, &subject, date, nonempty).await;
-        let actor = review::actor(&claims, tenant, &context).unwrap();
+        let claims = fnf_actor(tenant);
+        let (db, quote) = company(&subject, date, nonempty).await;
+        let actor = statement_loans::actor(
+            &claims,
+            tenant,
+            &context,
+            kabipay_loans::LoanPermission::FnfRecovery,
+        )
+        .unwrap();
         let tx = db.begin().await.unwrap();
         let posted = kabipay_loans::post_fnf_recoveries(
             &tx,
@@ -177,11 +108,9 @@ async fn future_fnf_gate_and_posting_agree_even_if_a_second_clock_has_advanced()
         .await;
         assert!(matches!(posted, Err(LoanModuleError::InvalidCommand)));
         drop(tx);
-        let error = finalize::finalize(&db, tenant, &claims, &context, &subject, 1, "reviewed")
-            .await
-            .unwrap_err();
+        let error = statement_finalize::validate_value_date(date, &context).unwrap_err();
         assert!(
-            matches!(error, KabiPayError::Validation(ref message) if message.starts_with("FNF can be finalized on or after")),
+            matches!(error, KabiPayError::Validation(ref message) if message == "future-dated FNF cannot be issued"),
             "readiness disagreed with recovery posting: {error:?}"
         );
     }
@@ -270,9 +199,15 @@ async fn current_snapshot_date_passes_both_fnf_and_posting_date_gates() {
             status: "APPROVED".into(),
             fingerprint: "source".into(),
         };
-        let claims = claims(tenant);
-        let (db, quote) = company(tenant, &subject, date, nonempty).await;
-        let actor = review::actor(&claims, tenant, &context).unwrap();
+        let claims = fnf_actor(tenant);
+        let (db, quote) = company(&subject, date, nonempty).await;
+        let actor = statement_loans::actor(
+            &claims,
+            tenant,
+            &context,
+            kabipay_loans::LoanPermission::FnfRecovery,
+        )
+        .unwrap();
         let tx = db.begin().await.unwrap();
         // Company deliberately stops at financial source reads, after the date guard.
         let posted = kabipay_loans::post_fnf_recoveries(
@@ -285,12 +220,6 @@ async fn current_snapshot_date_passes_both_fnf_and_posting_date_gates() {
         .await;
         assert!(matches!(posted, Err(LoanModuleError::Database(_))));
         drop(tx);
-        let error = finalize::finalize(&db, tenant, &claims, &context, &subject, 1, "reviewed")
-            .await
-            .unwrap_err();
-        assert!(
-            matches!(error, KabiPayError::Internal(_)),
-            "current date was rejected by readiness: {error:?}"
-        );
+        assert!(statement_finalize::validate_value_date(date, &context).is_ok());
     }
 }

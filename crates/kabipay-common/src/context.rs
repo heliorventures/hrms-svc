@@ -318,6 +318,8 @@ pub const PERM_EMPLOYEE_WRITE: &str = "employee:write";
 pub const PERM_EMPLOYEE_READ: &str = "employee:read";
 /// Broader org directory edits (e.g. bulk / sensitive fields) — same gate as write for now.
 pub const PERM_EMPLOYEE_MANAGE: &str = "employee:manage";
+pub const PERM_EMPLOYEE_CODE_OVERRIDE: &str = "employee:code_override";
+pub const PERM_EMPLOYEE_CODE_CONFIGURE: &str = "employee:code_configure";
 /// Approve or reject other users' leave requests.
 pub const PERM_LEAVE_APPROVE: &str = "leave:approve";
 pub const PERM_LEAVE_READ: &str = "leave:read";
@@ -330,6 +332,8 @@ pub const PERM_EXPENSE_SUBMIT: &str = "expense:submit";
 pub const PERM_EXPENSE_MANAGE: &str = "expense:manage";
 /// Mark expense reimbursements as paid / failed / on hold (payroll or accounting path).
 pub const PERM_EXPENSE_PAY: &str = "expense:pay";
+pub const PERM_EXPENSE_TAX_REVIEW: &str = "expense:tax_review";
+pub const PERM_EXPENSE_TAX_CONFIGURE: &str = "expense:tax_configure";
 /// Approve or reject **tax proof** lines (submitted actuals vs declared deductions).
 pub const PERM_TAX_APPROVE: &str = "tax:approve";
 /// Backward-compatible name for the canonical `tax:approve` permission.
@@ -341,6 +345,21 @@ pub const PERM_TAX_MANAGE: &str = "tax:manage";
 pub const PERM_PAYROLL_STATUTORY_EXPORT: &str = "payroll:statutory_export";
 pub const PERM_PAYROLL_READ: &str = "payroll:read";
 pub const PERM_PAYROLL_MANAGE: &str = "payroll:manage";
+pub const PERM_PAYROLL_PREPARE: &str = "payroll:prepare";
+pub const PERM_PAYROLL_SUBMIT: &str = "payroll:submit";
+pub const PERM_PAYROLL_APPROVE: &str = "payroll:approve";
+pub const PERM_PAYROLL_GENERATE: &str = "payroll:generate";
+pub const PERM_PAYROLL_REGISTER_EXPORT: &str = "payroll:register_export";
+pub const PERM_PAYROLL_REVIEW_CONFIGURE: &str = "payroll:review_configure";
+pub const PERM_PAYROLL_FNF_PREPARE: &str = "payroll:fnf_prepare";
+pub const PERM_PAYROLL_FNF_APPROVE: &str = "payroll:fnf_approve";
+pub const PERM_PAYROLL_FNF_RECOVERY: &str = "payroll:fnf_recovery";
+pub const PERM_PAYROLL_FNF_CONFIGURE: &str = "payroll:fnf_configure";
+pub const PERM_SESSION_POLICY_CONFIGURE: &str = "session_policy:configure";
+pub const PERM_PAYROLL_BANK_PREPARE: &str = "payroll:bank_prepare";
+pub const PERM_PAYROLL_BANK_EXPORT: &str = "payroll:bank_export";
+pub const PERM_PAYROLL_BANK_RECONCILE: &str = "payroll:bank_reconcile";
+pub const PERM_PAYROLL_BANK_CONFIGURE: &str = "payroll:bank_configure";
 /// Configure live punch enforcement (geofence / IP allowlist) for the tenant.
 pub const PERM_ATTENDANCE_PUNCH_POLICY: &str = "attendance:punch_policy";
 pub const PERM_ATTENDANCE_READ: &str = "attendance:read";
@@ -374,6 +393,7 @@ pub const PERM_SURVEY_RESPOND: &str = "survey:respond";
 pub const PERM_SURVEY_RESULTS: &str = "survey:results";
 /// Workplace: LMS skills and courses administration.
 pub const PERM_LEARNING_MANAGE: &str = "learning:manage";
+pub const PERM_LEARNING_READ: &str = "learning:read";
 /// Workplace: asset categories and assignments registry.
 pub const PERM_ASSETS_MANAGE: &str = "assets:manage";
 /// Workplace: read tenant-wide asset inventory and employee assignments.

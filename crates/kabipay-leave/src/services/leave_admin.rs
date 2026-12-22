@@ -1,6 +1,6 @@
 //! Tenant admin configuration: leave types and policies.
 
-use chrono::{Datelike, NaiveDate, Utc};
+use chrono::{NaiveDate, Utc};
 use kabipay_common::{KabiPayError, KabiPayResult};
 use kabipay_db_entities::tenant::d0011_leave::{leave_policy, leave_type};
 use rust_decimal::Decimal;
@@ -9,9 +9,7 @@ use sea_orm::{
 };
 use uuid::Uuid;
 
-fn normalize_code(code: &str) -> String {
-    code.trim().to_ascii_uppercase()
-}
+use super::probation_accrual::{releasable_months, ReleaseGate};
 
 pub async fn list_leave_policies(
     db: &DatabaseConnection,
@@ -32,7 +30,7 @@ pub async fn upsert_leave_type(
     tenant_id: Uuid,
     id: Option<Uuid>,
     name: String,
-    code: String,
+    _code: Option<String>,
     is_paid: bool,
     carry_forward: bool,
     max_carry_forward_days: Option<i32>,
@@ -40,29 +38,25 @@ pub async fn upsert_leave_type(
     half_day_allowed: bool,
     requires_document: bool,
 ) -> KabiPayResult<leave_type::Model> {
-    let name = name.trim().to_string();
-    let code = normalize_code(&code);
-    if name.is_empty() || code.is_empty() {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 255 || name.chars().any(char::is_control) {
         return Err(KabiPayError::Validation(
-            "leave type name and code are required".into(),
+            "leave type name must contain 1 to 255 characters without control characters".into(),
         ));
     }
-
     let now = Utc::now();
-
-    if let Some(existing_id) = id {
-        let found = leave_type::Entity::find_by_id(existing_id)
+    if let Some(id) = id {
+        let found = leave_type::Entity::find_by_id(id)
             .filter(leave_type::Column::TenantId.eq(tenant_id))
+            .filter(leave_type::Column::IsDeleted.eq(false))
             .one(db)
-            .await
-            .map_err(KabiPayError::from)?
+            .await?
             .ok_or_else(|| KabiPayError::NotFound {
                 entity: "leave_type",
-                id: existing_id.to_string(),
+                id: id.to_string(),
             })?;
         let mut am: leave_type::ActiveModel = found.into();
-        am.name = Set(name.clone());
-        am.code = Set(code.clone());
+        am.name = Set(name.into());
         am.is_paid = Set(is_paid);
         am.carry_forward = Set(carry_forward);
         am.max_carry_forward_days = Set(max_carry_forward_days);
@@ -70,49 +64,47 @@ pub async fn upsert_leave_type(
         am.half_day_allowed = Set(half_day_allowed);
         am.requires_document = Set(requires_document);
         am.updated_at = Set(now);
-        let updated = am.update(db).await.map_err(KabiPayError::from)?;
-        return Ok(updated);
+        return am.update(db).await.map_err(KabiPayError::from);
     }
-
-    let dup = leave_type::Entity::find()
-        .filter(leave_type::Column::TenantId.eq(tenant_id))
-        .filter(leave_type::Column::Code.eq(&code))
-        .filter(leave_type::Column::IsDeleted.eq(false))
-        .one(db)
-        .await
-        .map_err(KabiPayError::from)?;
-    if dup.is_some() {
-        return Err(KabiPayError::Validation(format!(
-            "leave type code `{code}` already exists"
-        )));
+    // The prefix prevents ordinary creation from assuming built-in identities such as COMP_OFF.
+    let candidate_name = format!("LEAVE_TYPE_{name}");
+    for ordinal in 0..100 {
+        let code =
+            kabipay_common::master_code::master_code_candidate(&candidate_name, ordinal, 50)?;
+        let row = leave_type::ActiveModel {
+            id: Set(Uuid::new_v4()),
+            tenant_id: Set(tenant_id),
+            name: Set(name.into()),
+            code: Set(code),
+            is_paid: Set(is_paid),
+            carry_forward: Set(carry_forward),
+            max_carry_forward_days: Set(max_carry_forward_days),
+            sandwich_rule: Set(sandwich_rule),
+            half_day_allowed: Set(half_day_allowed),
+            requires_document: Set(requires_document),
+            is_deleted: Set(false),
+            deleted_at: Set(None),
+            deleted_by: Set(None),
+            created_at: Set(now),
+            updated_at: Set(now),
+        };
+        match row.insert(db).await {
+            Ok(row) => return Ok(row),
+            Err(error)
+                if matches!(
+                    kabipay_common::db_constraint::constraint_name(&error),
+                    Some("uq_leave_type_tenant_code" | "uq_leave_type_normalized_code")
+                ) =>
+            {
+                continue
+            }
+            Err(error) => return Err(error.into()),
+        }
     }
-
-    let new_id = Uuid::new_v4();
-    let am = leave_type::ActiveModel {
-        id: Set(new_id),
-        tenant_id: Set(tenant_id),
-        name: Set(name),
-        code: Set(code),
-        is_paid: Set(is_paid),
-        carry_forward: Set(carry_forward),
-        max_carry_forward_days: Set(max_carry_forward_days),
-        sandwich_rule: Set(sandwich_rule),
-        half_day_allowed: Set(half_day_allowed),
-        requires_document: Set(requires_document),
-        is_deleted: Set(false),
-        deleted_at: Set(None),
-        deleted_by: Set(None),
-        created_at: Set(now),
-        updated_at: Set(now),
-    };
-    am.insert(db).await.map_err(KabiPayError::from)?;
-    leave_type::Entity::find_by_id(new_id)
-        .one(db)
-        .await
-        .map_err(KabiPayError::from)?
-        .ok_or_else(|| KabiPayError::Internal("inserted leave_type not found".into()))
+    Err(KabiPayError::Conflict(
+        "could not allocate a leave type code".into(),
+    ))
 }
-
 pub async fn soft_delete_leave_type(
     db: &DatabaseConnection,
     tenant_id: Uuid,
@@ -236,43 +228,6 @@ pub async fn delete_leave_policy(
     Ok(r.rows_affected > 0)
 }
 
-fn first_day_of_month(year: i32, month: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(year, month, 1).expect("valid first day for a calendar month")
-}
-
-fn first_monthly_accrual_date(joining_date: NaiveDate) -> NaiveDate {
-    if joining_date.day() == 1 {
-        return joining_date;
-    }
-    if joining_date.month() == 12 {
-        first_day_of_month(joining_date.year() + 1, 1)
-    } else {
-        first_day_of_month(joining_date.year(), joining_date.month() + 1)
-    }
-}
-
-fn monthly_accrual_months(year: i32, joining_date: Option<NaiveDate>, as_of: NaiveDate) -> u32 {
-    let year_start = first_day_of_month(year, 1);
-    let year_end = NaiveDate::from_ymd_opt(year, 12, 31).expect("valid last day for December");
-    if as_of < year_start {
-        return 0;
-    }
-    let effective_as_of = if as_of > year_end { year_end } else { as_of };
-    let employee_start = joining_date.map(first_monthly_accrual_date).unwrap_or(year_start);
-    let start = if employee_start > year_start {
-        employee_start
-    } else {
-        year_start
-    };
-    if start > effective_as_of {
-        return 0;
-    }
-    ((effective_as_of.year() - start.year()) as u32 * 12)
-        + effective_as_of.month()
-        - start.month()
-        + 1
-}
-
 pub fn entitled_days_from_policy_as_of(
     pol: &leave_policy::Model,
     joining_date: Option<NaiveDate>,
@@ -289,8 +244,13 @@ pub fn entitled_days_from_policy_as_of(
         .unwrap_or_default();
     if freq == "MONTHLY" {
         let per = pol.accrual_days.unwrap_or(Decimal::ZERO);
-        let months = monthly_accrual_months(year, joining_date, as_of);
-        return Some(per * Decimal::from(months));
+        let joining = joining_date.or_else(|| NaiveDate::from_ymd_opt(year, 1, 1))?;
+        return Some(
+            releasable_months(joining, as_of, year, per, ReleaseGate::NoProbation)
+                .into_iter()
+                .map(|period| period.earned_days)
+                .sum(),
+        );
     }
     None
 }
@@ -329,14 +289,14 @@ mod tests {
     }
 
     #[test]
-    fn monthly_policy_skips_partial_joining_month() {
+    fn monthly_policy_prorates_partial_joining_month() {
         let policy = monthly_policy(Decimal::new(125, 2));
         let joining = NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
         let as_of = NaiveDate::from_ymd_opt(2026, 8, 16).unwrap();
 
         assert_eq!(
             entitled_days_from_policy_as_of(&policy, Some(joining), 2026, as_of),
-            Some(Decimal::new(625, 2))
+            Some(Decimal::from(7))
         );
     }
 }

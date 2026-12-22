@@ -1,7 +1,9 @@
 //! Validated company-wide presentation choice. Payroll calculations do not depend on it.
 use kabipay_common::{KabiPayError, KabiPayResult};
 use kabipay_db_entities::tenant::d0012_payroll::payroll_compliance_setting;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
+use sea_orm::{
+    ColumnTrait, ConnectionTrait, EntityTrait, FromQueryResult, QueryFilter, QuerySelect,
+};
 use uuid::Uuid;
 
 pub fn resolve_payslip_template(
@@ -16,9 +18,17 @@ pub fn resolve_payslip_template(
     }
 }
 
+#[derive(FromQueryResult)]
+struct TemplateChoice {
+    payslip_template: String,
+}
+
 pub async fn load<C: ConnectionTrait>(db: &C, tenant: Uuid) -> KabiPayResult<String> {
     let row = payroll_compliance_setting::Entity::find()
+        .select_only()
+        .column(payroll_compliance_setting::Column::PayslipTemplate)
         .filter(payroll_compliance_setting::Column::TenantId.eq(tenant))
+        .into_model::<TemplateChoice>()
         .one(db)
         .await?;
     resolve_payslip_template(

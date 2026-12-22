@@ -71,6 +71,7 @@ pub mod leave_balance {
         pub entitled_days: Decimal,
         pub used_days: Decimal,
         pub pending_days: Decimal,
+        pub encashed_days: Decimal,
         pub carried_forward_days: Decimal,
         pub balance_days: Decimal,
         pub created_at: DateTimeUtc,

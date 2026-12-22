@@ -1,10 +1,10 @@
 //! HR's persisted operation is the authoritative outcome, never a caller's assertion.
 use kabipay_common::{
+    KabiPayError, KabiPayResult,
     context::ClientClaims,
     finance_contract::{
         ExitOperationStatus, FinanceAction, FinanceAuthorizationState, HrOperationState,
     },
-    KabiPayError, KabiPayResult,
 };
 use kabipay_loans::{ExitAuthorization, LoanActorScope, LoanPermission, RegisteredHrApproval};
 use sea_orm::{DatabaseConnection, TransactionTrait};
@@ -49,7 +49,7 @@ pub(crate) fn validate_prepare(
             "HR approval is not registered for this actor".into(),
         ));
     }
-    LoanActorScope::from_verified_claims(claims, tenant, LoanPermission::FnfRecovery)
+    LoanActorScope::from_verified_claims(claims, tenant, LoanPermission::HrExitApproval)
         .map_err(financial_error)
 }
 
@@ -121,14 +121,22 @@ pub(crate) async fn apply(
 ) -> KabiPayResult<ExitAuthorization> {
     let input = registered(operation);
     let actor = if action == FinanceAction::PrepareExitApproval {
-        Some(validate_prepare(tenant, claims, operation)?.with_tenant_entitlements(kabipay_common::entitlements::Entitlements::load(ops, tenant).await?).map_err(financial_error)?)
+        Some(
+            validate_prepare(tenant, claims, operation)?
+                .with_tenant_entitlements(
+                    kabipay_common::entitlements::Entitlements::load(ops, tenant).await?,
+                )
+                .map_err(financial_error)?,
+        )
     } else {
         None
     };
     let tx = db.begin().await?;
     let result = if let Some(actor) = actor {
         crate::services::loan_recovery::lock(&tx, tenant).await?;
-        let review = kabipay_loans::find_exit_review(&tx, &actor, input.review_id).await.map_err(financial_error)?;
+        let review = kabipay_loans::find_exit_review(&tx, &actor, input.review_id)
+            .await
+            .map_err(financial_error)?;
         super::decision_authority::verify(&tx, tenant, input.employee_id, &review.decision).await?;
         kabipay_loans::authorize_exit_approval(&tx, &actor, &input).await
     } else {

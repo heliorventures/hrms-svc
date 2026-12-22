@@ -96,17 +96,29 @@ pub async fn lock_recovery_inputs(tx: &DatabaseTransaction, tenant: Uuid) -> Loa
     }
     store::synchronize(tx, tenant).await
 }
+
+fn require_recovery_permission(
+    permission: LoanPermission,
+    source: RecoverySource,
+    posting: bool,
+) -> LoanResult<()> {
+    let allowed = match source {
+        RecoverySource::Payroll => permission == LoanPermission::PayrollRecovery
+            || (!posting && permission == LoanPermission::PayrollPreparation),
+        RecoverySource::Fnf => permission == LoanPermission::FnfRecovery
+            || (!posting && matches!(permission,LoanPermission::FnfPreparation|LoanPermission::FnfReview)),
+    };
+    if !allowed { return Err(LoanModuleError::Forbidden); }
+    Ok(())
+}
+
 async fn authorized(
     tx: &DatabaseTransaction,
     actor: &LoanActorScope,
     input: &RecoveryInput,
 ) -> LoanResult<()> {
-    let expected = match input.source {
-        RecoverySource::Payroll => LoanPermission::PayrollRecovery,
-        RecoverySource::Fnf => LoanPermission::FnfRecovery,
-    };
-    if actor.permission != expected
-        || input.source_id.is_nil()
+    require_recovery_permission(actor.permission, input.source, false)?;
+    if input.source_id.is_nil()
         || input.source_revision <= 0
         || input.period_start.day() != 1
     {
@@ -119,7 +131,7 @@ async fn authorized(
     }
     access::employee(tx, actor, input.employee_id).await?;
     store::synchronize(tx, actor.tenant_id).await?;
-    if store::one(tx,"SELECT s.id FROM loan_reconciliation_status s JOIN loan_account a ON a.tenant_id=s.tenant_id AND a.id=s.id WHERE s.tenant_id=$1 AND a.employee_id=$2 AND s.blocked LIMIT 1",
+    if store::one(tx,"SELECT a.id FROM loan_account a LEFT JOIN loan_reconciliation_status s ON s.tenant_id=a.tenant_id AND s.id=a.id LEFT JOIN loan_reconciliation_run r ON r.tenant_id=s.tenant_id AND r.loan_id=s.id AND r.id=s.last_run_id LEFT JOIN loan_reconciliation_attempt f ON f.tenant_id=a.tenant_id AND f.loan_id=a.id AND f.resolved_at IS NULL WHERE a.tenant_id=$1 AND a.employee_id=$2 AND (s.blocked OR (s.id IS NOT NULL AND r.account_version<>a.version) OR f.loan_id IS NOT NULL) LIMIT 1",
         vec![actor.tenant_id.into(),input.employee_id.into()]).await?.is_some() {
         return Err(LoanModuleError::ReconciliationBlocked);
     }
@@ -232,10 +244,18 @@ async fn prepare_quote(
                     let mode: String = schedule.try_get("", "recovery_mode")?;
                     let schedule_id: Uuid = schedule.try_get("", "id")?;
                     schedule_version_id = Some(schedule_id);
-                    let due = if mode == "EXTERNAL" || payable.is_zero() { false } else {
-                        let first = schedule.try_get::<Option<NaiveDate>>("", "first_due_date")?
+                    let due = if mode == "EXTERNAL" || payable.is_zero() {
+                        false
+                    } else {
+                        let first = schedule
+                            .try_get::<Option<NaiveDate>>("", "first_due_date")?
                             .ok_or(LoanModuleError::RepaymentReviewRequired)?;
-                        recurring_due(first, input.period_start, input.value_date, terms.max_instalments)?
+                        recurring_due(
+                            first,
+                            input.period_start,
+                            input.value_date,
+                            terms.max_instalments,
+                        )?
                     };
                     if mode == "EXTERNAL" || !due {
                         Decimal::ZERO
@@ -261,7 +281,15 @@ async fn prepare_quote(
             }
         };
         if input.source == RecoverySource::Payroll {
-            if let Some(limit) = crate::exit_servicing::payroll_limit(tx,actor.tenant_id,loan,input.source_id,input.value_date).await? {
+            if let Some(limit) = crate::exit_servicing::payroll_limit(
+                tx,
+                actor.tenant_id,
+                loan,
+                input.source_id,
+                input.value_date,
+            )
+            .await?
+            {
                 requested = requested.min(limit);
             }
         }
@@ -427,9 +455,8 @@ async fn post(
 ) -> LoanResult<PostingResult> {
     let actor = input.actor;
     let quote = input.quote;
-    if quote.input.source != source
-        || quote.input.value_date > lifecycle::today(actor)?
-    {
+    require_recovery_permission(actor.permission, source, true)?;
+    if quote.input.source != source || quote.input.value_date > lifecycle::today(actor)? {
         return Err(LoanModuleError::InvalidCommand);
     }
     validate_recovery_quote(tx, actor, quote).await?;
@@ -490,13 +517,44 @@ pub async fn post_fnf_recoveries(
     post(tx, input, RecoverySource::Fnf).await
 }
 
+#[cfg(test)]
+mod recovery_authority_tests {
+    use super::*;
+
+    #[test]
+    fn preview_authority_cannot_post_or_cross_into_fnf() {
+        assert!(require_recovery_permission(LoanPermission::PayrollPreparation, RecoverySource::Payroll, false).is_ok());
+        assert!(require_recovery_permission(LoanPermission::PayrollPreparation, RecoverySource::Payroll, true).is_err());
+        assert!(require_recovery_permission(LoanPermission::PayrollPreparation, RecoverySource::Fnf, false).is_err());
+        assert!(require_recovery_permission(LoanPermission::PayrollRecovery, RecoverySource::Payroll, true).is_ok());
+        assert!(require_recovery_permission(LoanPermission::FnfRecovery, RecoverySource::Payroll, false).is_err());
+        assert!(require_recovery_permission(LoanPermission::FnfPreparation, RecoverySource::Fnf, false).is_ok());
+        assert!(require_recovery_permission(LoanPermission::FnfPreparation, RecoverySource::Fnf, true).is_err());
+        assert!(require_recovery_permission(LoanPermission::FnfReview, RecoverySource::Fnf, false).is_ok());
+        assert!(require_recovery_permission(LoanPermission::FnfReview, RecoverySource::Fnf, true).is_err());
+        assert!(require_recovery_permission(LoanPermission::HrExitApproval, RecoverySource::Fnf, false).is_err());
+        assert!(require_recovery_permission(LoanPermission::HrExitApproval, RecoverySource::Fnf, true).is_err());
+    }
+}
+
 /// Contractual recurrence survives exhausted forecast rows; only an explicitly
 /// reviewed arrangement may restart its approved tenure.
-fn recurring_due(first: NaiveDate, period: NaiveDate, value_date: NaiveDate, maximum: u32) -> LoanResult<bool> {
+fn recurring_due(
+    first: NaiveDate,
+    period: NaiveDate,
+    value_date: NaiveDate,
+    maximum: u32,
+) -> LoanResult<bool> {
     let months = (period.year() - first.year()) * 12 + period.month() as i32 - first.month() as i32;
-    if months < 0 { return Ok(false); }
+    if months < 0 {
+        return Ok(false);
+    }
     let months = u32::try_from(months).map_err(|_| LoanModuleError::InvalidCommand)?;
-    if months >= maximum { return Err(LoanModuleError::RepaymentReviewRequired); }
-    Ok(first.checked_add_months(chrono::Months::new(months))
-        .ok_or(LoanModuleError::InvalidCommand)? <= value_date)
+    if months >= maximum {
+        return Err(LoanModuleError::RepaymentReviewRequired);
+    }
+    Ok(first
+        .checked_add_months(chrono::Months::new(months))
+        .ok_or(LoanModuleError::InvalidCommand)?
+        <= value_date)
 }

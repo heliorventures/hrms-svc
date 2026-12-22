@@ -1,8 +1,9 @@
 //! Asset Management lifecycle mutations.
 
-use async_graphql::{Context, Object, Result, ID};
+use async_graphql::{Context, MaybeUndefined, Object, Result, ID};
 use kabipay_common::{
-    context::ClientClaims,
+    client_data_scope::resolve_viewer_employee,
+    context::{ClientClaims, ScopeType, PERM_ASSETS_SELF},
     subgraph::{require_client_claims, require_tenant_id, tenant_db},
     KabiPayError,
 };
@@ -10,14 +11,15 @@ use sea_orm::prelude::Decimal;
 use uuid::Uuid;
 
 use crate::resolvers::types::{
-    AssignAssetInput, AssetAssignmentDto, AssetCategoryDto, AssetDto, ReturnAssetInput,
+    AssetAssignmentDto, AssetCategoryDto, AssetDto, AssignAssetInput, ReturnAssetInput,
     UpsertAssetCategoryInput, UpsertAssetInput,
 };
 use crate::services::asset_service;
 
 fn parse_uuid(id: &ID, field: &'static str) -> Result<Uuid> {
-    Uuid::parse_str(id.as_str())
-        .map_err(|error| KabiPayError::Validation(format!("invalid {field}: {error}")).into_graphql())
+    Uuid::parse_str(id.as_str()).map_err(|error| {
+        KabiPayError::Validation(format!("invalid {field}: {error}")).into_graphql()
+    })
 }
 
 fn parse_optional_uuid(id: Option<&ID>, field: &'static str) -> Result<Option<Uuid>> {
@@ -103,6 +105,38 @@ mod scope_tests {
 
 #[Object]
 impl MutationRoot {
+    async fn accept_asset_allocation(
+        &self,
+        ctx: &Context<'_>,
+        allocation_id: ID,
+    ) -> Result<AssetAssignmentDto> {
+        let claims = require_client_claims(ctx)?;
+        if !claims.has_any_permission(&[PERM_ASSETS_SELF])
+            || claims.scope_for_permission(PERM_ASSETS_SELF) != Some(ScopeType::Self_)
+        {
+            return Err(
+                KabiPayError::Forbidden("assets:self permission required".into()).into_graphql(),
+            );
+        }
+        let tenant_id = require_tenant_id(ctx)?;
+        let allocation_id = parse_uuid(&allocation_id, "allocationId")?;
+        let db = tenant_db(ctx, tenant_id).await?;
+        let viewer = resolve_viewer_employee(ctx, &db, tenant_id)
+            .await?
+            .ok_or_else(|| {
+                KabiPayError::Forbidden("linked employee required".into()).into_graphql()
+            })?;
+        let (allocation, asset) = asset_service::accept_asset_allocation(
+            &db,
+            tenant_id,
+            allocation_id,
+            viewer.employee_id,
+        )
+        .await
+        .map_err(KabiPayError::into_graphql)?;
+        Ok(AssetAssignmentDto::from_parts(allocation, asset, false))
+    }
+
     async fn upsert_asset_category(
         &self,
         ctx: &Context<'_>,
@@ -112,15 +146,9 @@ impl MutationRoot {
         let tenant_id = require_tenant_id(ctx)?;
         let id = parse_optional_uuid(input.id.as_ref(), "assetCategoryId")?;
         let db = tenant_db(ctx, tenant_id).await?;
-        let row = asset_service::upsert_asset_category(
-            &db,
-            tenant_id,
-            id,
-            input.name,
-            input.code,
-        )
-        .await
-        .map_err(KabiPayError::into_graphql)?;
+        let row = asset_service::upsert_asset_category(&db, tenant_id, id, input.name, input.code)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
         Ok(AssetCategoryDto::from(row))
     }
 
@@ -133,22 +161,13 @@ impl MutationRoot {
         let tenant_id = require_tenant_id(ctx)?;
         let category_id = parse_uuid(&asset_category_id, "assetCategoryId")?;
         let db = tenant_db(ctx, tenant_id).await?;
-        let row = asset_service::retire_asset_category(
-            &db,
-            tenant_id,
-            category_id,
-            acting_user_id,
-        )
-        .await
-        .map_err(KabiPayError::into_graphql)?;
+        let row = asset_service::retire_asset_category(&db, tenant_id, category_id, acting_user_id)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
         Ok(AssetCategoryDto::from(row))
     }
 
-    async fn upsert_asset(
-        &self,
-        ctx: &Context<'_>,
-        input: UpsertAssetInput,
-    ) -> Result<AssetDto> {
+    async fn upsert_asset(&self, ctx: &Context<'_>, input: UpsertAssetInput) -> Result<AssetDto> {
         require_asset_manager(ctx)?;
         let tenant_id = require_tenant_id(ctx)?;
         let id = parse_optional_uuid(input.id.as_ref(), "assetId")?;
@@ -163,6 +182,11 @@ impl MutationRoot {
             category_id,
             input.name,
             input.serial_number,
+            match input.configuration_details {
+                MaybeUndefined::Undefined => None,
+                MaybeUndefined::Null => Some(None),
+                MaybeUndefined::Value(value) => Some(Some(value)),
+            },
             input.asset_tag,
             purchase_value,
             input.purchase_date,
@@ -253,7 +277,8 @@ mod tests {
                 .iter()
                 .map(|permission| (*permission).to_string())
                 .collect(),
-            permission_scopes: permissions.iter()
+            permission_scopes: permissions
+                .iter()
                 .map(|permission| ((*permission).into(), "ALL".into()))
                 .collect(),
             resource_scopes: HashMap::new(),

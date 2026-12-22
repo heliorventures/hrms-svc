@@ -30,6 +30,10 @@ pub(crate) fn refresh(
         .payment_date
         .and_then(|date| date_reason(date, current_date));
     apply_readiness(draft, &cycle.status, reason);
+    if draft.recalculation_required {
+        draft.can_finalize = false;
+        draft.finalization_block_reason = Some("payroll review was rejected; correct inputs and recalculate before submitting the new revision".into());
+    }
 }
 
 #[cfg(test)]
@@ -46,6 +50,8 @@ mod tests {
     fn draft(outcome: &str) -> PayrollDraft {
         PayrollDraft {
             cycle_id: Uuid::new_v4(),
+            year: 2026,
+            month: 10,
             revision: 1,
             fingerprint: "reviewed-inputs".into(),
             employees: vec![DraftEmployee {
@@ -57,6 +63,9 @@ mod tests {
             }],
             can_finalize: false,
             finalization_block_reason: None,
+            review: None,
+            register: None,
+            recalculation_required: false,
         }
     }
 

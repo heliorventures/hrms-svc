@@ -47,9 +47,10 @@ pub struct SaveCourseInput {
     pub is_mandatory: bool,
 }
 
+#[derive(Default)]
 pub struct MutationRoot;
 
-#[Object]
+#[Object(name = "LearningCatalogueMutation")]
 impl MutationRoot {
     async fn save_skill(
         &self,
@@ -202,7 +203,7 @@ mod tests {
                     "permission_scopes": {"learning:manage": scope}
                 })).unwrap();
             let schema = async_graphql::Schema::build(
-                crate::resolvers::QueryRoot,
+                crate::resolvers::QueryRoot::default(),
                 MutationRoot,
                 async_graphql::EmptySubscription,
             ).data(claims).finish();

@@ -11,7 +11,7 @@ use super::types::DepartmentDto;
 #[derive(InputObject)]
 pub struct CreateDepartmentInput {
     pub name: String,
-    pub code: String,
+    pub code: Option<String>,
     pub parent_department_id: Option<ID>,
 }
 

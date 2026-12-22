@@ -24,6 +24,19 @@ impl SourceAdapter for EmployeeAdapter {
     ) -> KabiPayResult<Option<Uuid>> {
         Ok(None)
     }
+    async fn prepare(
+        &self,
+        tx: &DatabaseTransaction,
+        tenant: Uuid,
+        command: &OrganizationCommand,
+    ) -> KabiPayResult<()> {
+        if command.operation == OrganizationOperation::EmployeeCreate {
+            // Transport holds the account fence; acquire the code fence before
+            // it takes resource/version table locks, matching tenant import.
+            crate::services::employee_code_service::lock_allocation(tx, tenant).await?;
+        }
+        Ok(())
+    }
     async fn execute(
         &self,
         db: &DatabaseTransaction,

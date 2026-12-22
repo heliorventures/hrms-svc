@@ -51,6 +51,8 @@ pub struct PeriodInput {
     pub historical_lwp_included: bool,
     #[serde(default)]
     pub approved_lwp_review_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correction_reason: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -105,6 +107,13 @@ fn supplied(map: &BTreeMap<String, Option<String>>, key: &str) -> KabiPayResult<
 }
 
 pub fn calculate_period(input: &PeriodInput) -> KabiPayResult<CalculatedPeriod> {
+    calculate_with_payment_review(input, false)
+}
+/// Only reviewed issue paths may carry recorded prior cash into an overpayment receivable.
+pub(crate) fn calculate_reviewed_period(input: &PeriodInput) -> KabiPayResult<CalculatedPeriod> {
+    calculate_with_payment_review(input, true)
+}
+fn calculate_with_payment_review(input: &PeriodInput, reviewed_payment: bool) -> KabiPayResult<CalculatedPeriod> {
     if !(1900..=2200).contains(&input.year)
         || !(1..=12).contains(&input.month)
         || input.historical_lwp_included
@@ -194,12 +203,12 @@ pub fn calculate_period(input: &PeriodInput) -> KabiPayResult<CalculatedPeriod> 
     let total = statutory_total + additional;
     let net = gross + incentive - total;
     let remaining = net - advance;
-    if gross.is_sign_negative() || net.is_sign_negative() || remaining.is_sign_negative() {
+    if gross.is_sign_negative() || net.is_sign_negative() || (!reviewed_payment && remaining.is_sign_negative()) {
         return Err(KabiPayError::Validation(
             "salary or advance credit requires reviewed settlement".into(),
         ));
     }
-    let components = input
+    let mut components = input
         .expected_earned_components
         .iter()
         .map(|(key, value)| {
@@ -220,6 +229,9 @@ pub fn calculate_period(input: &PeriodInput) -> KabiPayResult<CalculatedPeriod> 
                 "earned components do not reconcile to gross".into(),
             ));
         }
+    }
+    for (code, _) in super::canonical_components::COMPONENTS {
+        components.entry(code.into()).or_insert_with(|| "0.00".into());
     }
     for (key, actual) in [
         ("earned_gross", gross),
@@ -256,7 +268,7 @@ pub fn calculate_period(input: &PeriodInput) -> KabiPayResult<CalculatedPeriod> 
         total_deductions: total,
         net_earned: net,
         advance_already_paid: advance,
-        remaining_payable: remaining,
+        remaining_payable: remaining.max(Decimal::ZERO),
         lwp_amount: lwp,
         lwp_days: days.to_string(),
         lwp_divisor: divisor.to_string(),

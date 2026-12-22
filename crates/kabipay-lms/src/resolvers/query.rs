@@ -9,9 +9,10 @@ use kabipay_common::{
 use crate::resolvers::types::{CourseDto, SkillDto};
 use crate::services::lms_service;
 
+#[derive(Default)]
 pub struct QueryRoot;
 
-#[Object]
+#[Object(name = "LearningCatalogueQuery")]
 impl QueryRoot {
     async fn lms_health(&self) -> &'static str {
         "ok"

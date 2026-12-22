@@ -1,10 +1,9 @@
 use super::{draft, source, types::*};
-use async_graphql::{Context, Object, Result, ID};
+use async_graphql::{Context, ID, Object, Result};
 use kabipay_common::{
-    context::ScopeType,
+    KabiPayError,
     finance_contract::{ExitSubject, FinanceAction},
     subgraph::{require_client_claims, require_tenant_id, tenant_db},
-    KabiPayError,
 };
 use uuid::Uuid;
 
@@ -18,18 +17,10 @@ fn id(value: &ID) -> Result<Uuid> {
         })
 }
 fn manage(ctx: &Context<'_>) -> Result<()> {
-    let claims = require_client_claims(ctx)?;
-    if kabipay_common::client_data_scope::data_scope_from_claims(Some(claims), "onboarding:manage")
-        .map_err(KabiPayError::into_graphql)?
-        != ScopeType::All
-    {
-        return Err(
-            KabiPayError::Forbidden("FNF management requires ALL HR scope".into()).into_graphql(),
-        );
-    }
+    super::workspace_access::read(ctx)?;
     Ok(())
 }
-async fn subject(ctx: &Context<'_>, sep: Uuid) -> Result<ExitSubject> {
+pub(super) async fn subject(ctx: &Context<'_>, sep: Uuid) -> Result<ExitSubject> {
     let tenant = require_tenant_id(ctx)?;
     let value = super::http::hr_read(
         tenant,
@@ -58,23 +49,48 @@ impl FnfQuery {
         separation_id: Uuid,
         settlement_date: chrono::NaiveDate,
     ) -> Result<async_graphql::Json<serde_json::Value>> {
-        use sea_orm::TransactionTrait;
         manage(ctx)?;
         let tenant = require_tenant_id(ctx)?;
         let subject = subject(ctx, separation_id).await?;
         if subject.status != "APPROVED" {
-            return Err(KabiPayError::Conflict("FNF review requires an approved separation".into()).into_graphql());
+            return Err(KabiPayError::Conflict(
+                "FNF review requires an approved separation".into(),
+            )
+            .into_graphql());
         }
-        let actor = super::review::actor(require_client_claims(ctx)?, tenant, ctx.data::<kabipay_common::entitlements::Entitlements>()?).map_err(KabiPayError::into_graphql)?;
-        let db = tenant_db(ctx, tenant).await?;
-        let tx = db.begin().await.map_err(KabiPayError::from).map_err(KabiPayError::into_graphql)?;
-        let exposure = kabipay_loans::preview_exit_exposure(&tx, &actor, subject.employee_id, settlement_date).await
-            .map_err(super::coordination::financial_error).map_err(KabiPayError::into_graphql)?;
-        let state = kabipay_loans::payroll_loan_state_with_actor(&tx, &actor).await
-            .map_err(super::coordination::financial_error).map_err(KabiPayError::into_graphql)?;
-        let payroll_context = super::payroll_context::read(&tx, tenant, subject.employee_id).await.map_err(KabiPayError::into_graphql)?;
-        tx.commit().await.map_err(KabiPayError::from).map_err(KabiPayError::into_graphql)?;
-        Ok(async_graphql::Json(serde_json::json!({"exposure":exposure,"companyCurrency":state.currency,"payrollContext":payroll_context})))
+        let financial = super::workspace_access::read(ctx)?;
+        let permission = match financial.action() {
+            kabipay_payables::Action::FnfApprove => kabipay_loans::LoanPermission::FnfReview,
+            kabipay_payables::Action::FnfRecovery => kabipay_loans::LoanPermission::FnfRecovery,
+            _ => kabipay_loans::LoanPermission::FnfPreparation,
+        };
+        let actor = super::statement_loans::actor(
+            require_client_claims(ctx)?,
+            tenant,
+            ctx.data::<kabipay_common::entitlements::Entitlements>()?,
+            permission,
+        )
+        .map_err(KabiPayError::into_graphql)?;
+        let tx = super::workspace_access::transaction(ctx, &financial).await?;
+        let exposure =
+            kabipay_loans::preview_exit_exposure(&tx, &actor, subject.employee_id, settlement_date)
+                .await
+                .map_err(super::coordination::financial_error)
+                .map_err(KabiPayError::into_graphql)?;
+        let state = kabipay_loans::payroll_loan_state_with_actor(&tx, &actor)
+            .await
+            .map_err(super::coordination::financial_error)
+            .map_err(KabiPayError::into_graphql)?;
+        let payroll_context = super::payroll_context::read(&tx, tenant, subject.employee_id)
+            .await
+            .map_err(KabiPayError::into_graphql)?;
+        tx.commit()
+            .await
+            .map_err(KabiPayError::from)
+            .map_err(KabiPayError::into_graphql)?;
+        Ok(async_graphql::Json(
+            serde_json::json!({"exposure":exposure,"companyCurrency":state.currency,"payrollContext":payroll_context}),
+        ))
     }
     async fn finance_follow_up_owners(
         &self,
@@ -86,20 +102,38 @@ impl FnfQuery {
         use sea_orm::{ColumnTrait, QueryFilter, QueryOrder, QuerySelect};
         manage(ctx)?;
         if first == 0 || first > 100 {
-            return Err(KabiPayError::Validation("Choose a page size from 1 to 100".into()).into_graphql());
+            return Err(
+                KabiPayError::Validation("Choose a page size from 1 to 100".into()).into_graphql(),
+            );
         }
         let tenant = require_tenant_id(ctx)?;
-        let db = tenant_db(ctx, tenant).await?;
+        let financial = super::workspace_access::read(ctx)?;
+        let db = super::workspace_access::transaction(ctx, &financial).await?;
         let mut query = crate::services::directory_projection::active_owners(tenant);
-        if let Some(after) = after { query = query.filter(user::Column::Id.gt(after)); }
-        let mut rows = query.order_by_asc(user::Column::Id).limit(first + 1)
-            .into_tuple::<(Uuid, String)>().all(&db).await
-            .map_err(KabiPayError::from).map_err(KabiPayError::into_graphql)?;
+        if let Some(after) = after {
+            query = query.filter(user::Column::Id.gt(after));
+        }
+        let mut rows = query
+            .order_by_asc(user::Column::Id)
+            .limit(first + 1)
+            .into_tuple::<(Uuid, String)>()
+            .all(&db)
+            .await
+            .map_err(KabiPayError::from)
+            .map_err(KabiPayError::into_graphql)?;
         let has_next_page = rows.len() > first as usize;
         rows.truncate(first as usize);
         let end_cursor = rows.last().map(|row| row.0.to_string());
-        Ok(FinanceOwnerConnection { nodes: rows.into_iter().map(|(id,name)| FinanceOwner {id,name}).collect(),
-            page_info: FinanceOwnerPageInfo {end_cursor,has_next_page} })
+        Ok(FinanceOwnerConnection {
+            nodes: rows
+                .into_iter()
+                .map(|(id, name)| FinanceOwner { id, name })
+                .collect(),
+            page_info: FinanceOwnerPageInfo {
+                end_cursor,
+                has_next_page,
+            },
+        })
     }
     async fn fnf_settlement(
         &self,
@@ -141,7 +175,9 @@ impl FnfQuery {
                 let review = draft::load(&db, tenant, row.id, false)
                     .await
                     .map_err(KabiPayError::into_graphql)?;
-                Ok(Some(FnfSettlementDto::new(row, review.as_ref())))
+                FnfSettlementDto::new(row, review.as_ref())
+                    .map(Some)
+                    .map_err(KabiPayError::into_graphql)
             }
         }
     }
@@ -153,7 +189,8 @@ impl FnfQuery {
         manage(ctx)?;
         let tenant = require_tenant_id(ctx)?;
         let subject = subject(ctx, separation_id).await?;
-        let db = tenant_db(ctx, tenant).await?;
+        let financial = super::workspace_access::read(ctx)?;
+        let db = super::workspace_access::transaction(ctx, &financial).await?;
         let row = source::find(&db, tenant, subject.separation_id, false)
             .await
             .map_err(KabiPayError::into_graphql)?;
@@ -179,7 +216,10 @@ impl FnfQuery {
                 .map_err(KabiPayError::from)
                 .map_err(KabiPayError::into_graphql)?
                 .map(async_graphql::Json),
-            settlement: row.map(|row| FnfSettlementDto::new(row, review.as_ref())),
+            settlement: row
+                .map(|row| FnfSettlementDto::new(row, review.as_ref()))
+                .transpose()
+                .map_err(KabiPayError::into_graphql)?,
             legacy_figures_fingerprint: legacy,
         })
     }
@@ -210,7 +250,7 @@ impl FnfMutation {
         )
         .await
         .map_err(KabiPayError::into_graphql)?;
-        Ok(FnfSettlementDto::new(row, None))
+        FnfSettlementDto::new(row, None).map_err(KabiPayError::into_graphql)
     }
     async fn save_fnf_financial_review(
         &self,
@@ -277,6 +317,6 @@ impl FnfMutation {
             .ok_or_else(|| {
                 KabiPayError::Internal("Issued FNF could not be read".into()).into_graphql()
             })?;
-        Ok(FnfSettlementDto::new(row, Some(&issued)))
+        FnfSettlementDto::new(row, Some(&issued)).map_err(KabiPayError::into_graphql)
     }
 }

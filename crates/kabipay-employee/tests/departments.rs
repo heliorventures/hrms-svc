@@ -48,16 +48,24 @@ async fn department_names_are_unique_across_writers_and_include_deleted_rows() {
     use sea_orm::{ConnectionTrait, DbBackend, Statement};
     let f = Fixture::new().await;
     f.seed(f.tenant, "EXISTING", true).await;
-    f.sql("UPDATE department SET name=' human resources ' WHERE tenant_id=$1 AND code='EXISTING'", vec![f.tenant.into()]).await;
+    f.sql(
+        "UPDATE department SET name=' human resources ' WHERE tenant_id=$1 AND code='EXISTING'",
+        vec![f.tenant.into()],
+    )
+    .await;
     let error = departments::create(&f.db, f.tenant, f.actor, f.command("NEW"))
-        .await.unwrap_err();
+        .await
+        .unwrap_err();
     assert_eq!(error.code(), "DEPARTMENT_NAME_CONFLICT");
     let error = f.db.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "INSERT INTO department(id,tenant_id,name,code) VALUES($1,$2,'HUMAN RESOURCES','DIRECT')",
         [Uuid::new_v4().into(), f.tenant.into()],
     )).await.unwrap_err();
-    assert_eq!(kabipay_common::db_constraint::constraint_name(&error), Some("uq_department_tenant_normalized_name"));
+    assert_eq!(
+        kabipay_common::db_constraint::constraint_name(&error),
+        Some("uq_department_tenant_normalized_name")
+    );
 }
 
 #[tokio::test]
@@ -216,4 +224,40 @@ async fn department_search_is_paginated_literal_and_tenant_scoped() {
     .unwrap();
     assert_eq!(total, 1);
     assert_eq!(rows[0].code, "A!_%");
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL fixture"]
+async fn generated_department_code_skips_reserved_deleted_code_and_keeps_name_unique() {
+    let f = Fixture::new().await;
+    f.seed(f.tenant, "human_resources", true).await;
+    let created =
+        departments::create_generated(&f.db, f.tenant, f.actor, "Human Resources".into(), None)
+            .await
+            .unwrap();
+    assert_eq!(created.code, "HUMAN_RESOURCES_2");
+    let error =
+        departments::create_generated(&f.db, f.tenant, f.actor, " human resources ".into(), None)
+            .await
+            .unwrap_err();
+    assert_eq!(error.code(), "DEPARTMENT_NAME_CONFLICT");
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL fixture"]
+async fn rename_preserves_department_code_and_rejects_other_tenant() {
+    let f = Fixture::new().await;
+    let row = departments::create_generated(&f.db, f.tenant, f.actor, "People".into(), None)
+        .await
+        .unwrap();
+    let renamed = departments::rename(&f.db, f.tenant, f.actor, row.id, "People Operations")
+        .await
+        .unwrap();
+    assert_eq!(renamed.code, row.code);
+    assert_eq!(renamed.name, "People Operations");
+    assert!(
+        departments::rename(&f.db, Uuid::new_v4(), f.actor, row.id, "Other")
+            .await
+            .is_err()
+    );
 }

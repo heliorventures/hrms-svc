@@ -3,8 +3,8 @@
 use kabipay_common::{KabiPayError, KabiPayResult};
 use kabipay_db_entities::tenant::d0028_master_data::master_data;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
-    Set,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder,
+    QuerySelect, Set,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -31,6 +31,8 @@ fn default_self_adjust_days() -> i64 {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct TimesheetLockPolicy {
+    #[serde(default)]
+    pub project_assignment_mode: super::timesheet_assignment_policy::ProjectAssignmentMode,
     /// Number of week periods (Mon–Sun blocks) **including** the current week that stay editable for drafts.
     #[serde(default = "default_editable_week_span")]
     pub editable_week_span: i64,
@@ -79,9 +81,8 @@ pub async fn load_timesheet_lock_policy(
     let Some(row) = row else {
         return Ok(TimesheetLockPolicy::default());
     };
-    serde_json::from_str(&row.value).map_err(|e| {
-        KabiPayError::Validation(format!("invalid timesheet lock policy JSON: {e}"))
-    })
+    serde_json::from_str(&row.value)
+        .map_err(|e| KabiPayError::Validation(format!("invalid timesheet lock policy JSON: {e}")))
 }
 
 pub async fn upsert_policy_json(
@@ -142,6 +143,22 @@ pub async fn list_projects(
         .map_err(KabiPayError::from)
 }
 
+pub async fn list_projects_page(
+    db: &impl ConnectionTrait,
+    tenant_id: Uuid,
+    offset: u64,
+    limit: u64,
+) -> KabiPayResult<Vec<master_data::Model>> {
+    Ok(master_data::Entity::find()
+        .filter(master_data::Column::TenantId.eq(tenant_id))
+        .filter(master_data::Column::Category.eq(CAT_TIMESHEET_PROJECT))
+        .filter(master_data::Column::IsActive.eq(true))
+        .order_by_asc(master_data::Column::DataKey)
+        .offset(offset)
+        .limit(limit.clamp(1, 500))
+        .all(db)
+        .await?)
+}
 /// `data_key` = project code; `value` = task codes JSON array `["DEV","MEET"]`.
 pub async fn list_task_rows_for_project(
     db: &impl ConnectionTrait,

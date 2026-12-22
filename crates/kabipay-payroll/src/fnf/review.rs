@@ -1,32 +1,38 @@
 use super::{
-    calculation::{payout_pool, SourceKind},
+    calculation::{SourceKind, payout_pool},
     coordination::financial_error,
     model::{FinancialInput, FinancialSnapshot},
 };
 use chrono::Datelike;
 use kabipay_common::{
+    KabiPayError, KabiPayResult,
     context::{ClientClaims, ScopeType},
     finance_contract::ExitSubject,
-    KabiPayError, KabiPayResult,
 };
 use kabipay_loans::{LoanActorScope, LoanPermission, RecoveryInput, RecoverySource};
 use rust_decimal::Decimal;
 use sea_orm::{ColumnTrait, DatabaseTransaction, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
+#[cfg(test)]
+#[path = "source_authority_tests.rs"]
+mod source_authority_tests;
+
 pub(super) fn actor(
     claims: &ClientClaims,
     tenant: Uuid,
     entitlements: &kabipay_common::entitlements::Entitlements,
 ) -> KabiPayResult<LoanActorScope> {
-    if kabipay_common::client_data_scope::data_scope_from_claims(Some(claims), "onboarding:manage")?
-        != ScopeType::All
+    if kabipay_common::client_data_scope::data_scope_from_claims(
+        Some(claims),
+        "payroll:fnf_prepare",
+    )? != ScopeType::All
     {
         return Err(KabiPayError::Forbidden(
-            "FNF financial review requires ALL HR scope".into(),
+            "FNF financial preparation requires its explicit ALL scope".into(),
         ));
     }
-    LoanActorScope::from_verified_claims(claims, tenant, LoanPermission::FnfRecovery)
+    LoanActorScope::from_verified_claims(claims, tenant, LoanPermission::FnfPreparation)
         .and_then(|actor| actor.with_tenant_entitlements(entitlements.clone()))
         .map_err(financial_error)
 }
@@ -44,9 +50,9 @@ async fn verify_sources(
                 tenant,
                 continuing.follow_up_user_id,
             )
-                .into_tuple::<Uuid>()
-                .one(tx)
-                .await?;
+            .into_tuple::<Uuid>()
+            .one(tx)
+            .await?;
             if owner.is_none() {
                 return Err(KabiPayError::Validation(
                     "Repayment follow-up owner must be an active company user".into(),
@@ -56,7 +62,7 @@ async fn verify_sources(
     }
     for source in &input.sources {
         if source.kind != SourceKind::PayrollReference {
-            continue;
+            return Err(KabiPayError::Validation("manually entered benefit amounts and approval text cannot authorize FNF; prepare an authoritative independently approved source".into()));
         }
         let slip = payslip::Entity::find_by_id(source.source_id)
             .filter(payslip::Column::TenantId.eq(tenant))

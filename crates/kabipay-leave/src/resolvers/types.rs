@@ -7,7 +7,9 @@ use kabipay_common::context::{ClientClaims, ScopeType, PERM_LEAVE_APPROVE};
 use kabipay_common::subgraph::{require_client_claims, require_tenant_id, tenant_db};
 use kabipay_common::workflow_approval::WorkflowApprovalAuthority;
 use kabipay_common::KabiPayError;
-use kabipay_db_entities::tenant::d0011_leave::{leave_balance, leave_policy, leave_request, leave_type};
+use kabipay_db_entities::tenant::d0011_leave::{
+    leave_balance, leave_policy, leave_request, leave_type,
+};
 use kabipay_db_entities::tenant::d0025_workflow::workflow_action;
 use kabipay_db_entities::tenant::d0029_file_storage::file_storage;
 use kabipay_db_entities::tenant::d0078_comp_off::{comp_off_claim, comp_off_policy};
@@ -18,13 +20,23 @@ use std::future::Future;
 use std::sync::Arc;
 use tokio::sync::OnceCell;
 
+#[derive(SimpleObject)]
+pub struct LeaveAccrualOutcome {
+    pub employee_id: ID,
+    pub balances_updated: i32,
+    pub review: Option<String>,
+}
+
 #[derive(Clone, Debug, Default)]
 struct LeaveApprovalSnapshotCache {
     value: Arc<OnceCell<Option<uuid::Uuid>>>,
 }
 
 impl LeaveApprovalSnapshotCache {
-    async fn get_or_try_init<E, F, Fut>(&self, init: F) -> std::result::Result<Option<uuid::Uuid>, E>
+    async fn get_or_try_init<E, F, Fut>(
+        &self,
+        init: F,
+    ) -> std::result::Result<Option<uuid::Uuid>, E>
     where
         F: FnOnce() -> Fut,
         Fut: Future<Output = std::result::Result<Option<uuid::Uuid>, E>>,
@@ -177,8 +189,10 @@ pub struct LeaveBalanceDto {
     pub entitled_days: String,
     pub used_days: String,
     pub pending_days: String,
+    pub encashed_days: String,
     pub carried_forward_days: String,
     pub balance_days: String,
+    pub release_blocked_reason: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -194,8 +208,10 @@ impl From<leave_balance::Model> for LeaveBalanceDto {
             entitled_days: m.entitled_days.to_string(),
             used_days: m.used_days.to_string(),
             pending_days: m.pending_days.to_string(),
+            encashed_days: m.encashed_days.to_string(),
             carried_forward_days: m.carried_forward_days.to_string(),
             balance_days: m.balance_days.to_string(),
+            release_blocked_reason: None,
             created_at: m.created_at,
             updated_at: m.updated_at,
         }
@@ -204,7 +220,10 @@ impl From<leave_balance::Model> for LeaveBalanceDto {
 
 #[ComplexObject]
 impl LeaveRequestDto {
-    pub(crate) async fn actionable_approval_step_id(&self, ctx: &Context<'_>) -> Result<Option<uuid::Uuid>> {
+    pub(crate) async fn actionable_approval_step_id(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<Option<uuid::Uuid>> {
         let claims = require_client_claims(ctx)?;
         let Some(scope) = leave_approval_scope_from_claims(claims) else {
             return Ok(None);
@@ -309,7 +328,7 @@ pub struct SubmitLeaveRequestInput {
 pub struct UpsertLeaveTypeInput {
     pub id: Option<ID>,
     pub name: String,
-    pub code: String,
+    pub code: Option<String>,
     pub is_paid: bool,
     pub carry_forward: bool,
     pub max_carry_forward_days: Option<i32>,
@@ -351,18 +370,91 @@ pub struct AdjustLeaveBalanceEntitlementInput {
 
 #[derive(SimpleObject, Clone, Debug)]
 #[graphql(name = "CompOffPolicy")]
-pub struct CompOffPolicyDto { pub id: ID, pub designation_id: Option<ID>, pub employee_id: Option<ID>, pub leave_type_id: ID, pub enabled: bool, pub validity_days: i32, pub claim_deadline_days: i32, pub monthly_earning_limit: Option<String>, pub yearly_earning_limit: Option<String>, pub max_unused_balance: Option<String>, pub allow_approved_leave_cancellation: bool }
-impl From<comp_off_policy::Model> for CompOffPolicyDto { fn from(m: comp_off_policy::Model) -> Self { Self { id: ID(m.id.to_string()), designation_id: m.designation_id.map(|v| ID(v.to_string())), employee_id: m.employee_id.map(|v| ID(v.to_string())), leave_type_id: ID(m.leave_type_id.to_string()), enabled: m.enabled, validity_days: m.validity_days, claim_deadline_days: m.claim_deadline_days, monthly_earning_limit: m.monthly_earning_limit.map(|v| v.to_string()), yearly_earning_limit: m.yearly_earning_limit.map(|v| v.to_string()), max_unused_balance: m.max_unused_balance.map(|v| v.to_string()), allow_approved_leave_cancellation: m.allow_approved_leave_cancellation } } }
+pub struct CompOffPolicyDto {
+    pub earning_approval_mode: crate::services::comp_off_earning_mode::CompOffEarningMode,
+    pub id: ID,
+    pub designation_id: Option<ID>,
+    pub employee_id: Option<ID>,
+    pub leave_type_id: ID,
+    pub enabled: bool,
+    pub validity_days: i32,
+    pub claim_deadline_days: i32,
+    pub monthly_earning_limit: Option<String>,
+    pub yearly_earning_limit: Option<String>,
+    pub max_unused_balance: Option<String>,
+    pub allow_approved_leave_cancellation: bool,
+}
+impl From<comp_off_policy::Model> for CompOffPolicyDto {
+    fn from(m: comp_off_policy::Model) -> Self {
+        Self {
+            earning_approval_mode: crate::services::comp_off_earning_mode::CompOffEarningMode::parse(&m.earning_approval_mode).unwrap_or(crate::services::comp_off_earning_mode::CompOffEarningMode::DiscoverThenHrApprove),
+            id: ID(m.id.to_string()),
+            designation_id: m.designation_id.map(|v| ID(v.to_string())),
+            employee_id: m.employee_id.map(|v| ID(v.to_string())),
+            leave_type_id: ID(m.leave_type_id.to_string()),
+            enabled: m.enabled,
+            validity_days: m.validity_days,
+            claim_deadline_days: m.claim_deadline_days,
+            monthly_earning_limit: m.monthly_earning_limit.map(|v| v.to_string()),
+            yearly_earning_limit: m.yearly_earning_limit.map(|v| v.to_string()),
+            max_unused_balance: m.max_unused_balance.map(|v| v.to_string()),
+            allow_approved_leave_cancellation: m.allow_approved_leave_cancellation,
+        }
+    }
+}
 
 #[derive(SimpleObject, Clone, Debug)]
 #[graphql(name = "CompOffClaim")]
-pub struct CompOffClaimDto { pub id: ID, pub employee_id: ID, pub employee_name: Option<String>, pub employee_code: Option<String>, pub worked_date: NaiveDate, pub units: String, pub status: String, pub reason: Option<String>, pub rejection_reason: Option<String>, pub approved_by: Option<ID>, pub approved_at: Option<DateTime<Utc>>, pub created_at: DateTime<Utc> }
-impl From<comp_off_claim::Model> for CompOffClaimDto { fn from(m: comp_off_claim::Model) -> Self { Self { id: ID(m.id.to_string()), employee_id: ID(m.employee_id.to_string()), employee_name:None, employee_code:None, worked_date: m.worked_date, units: m.units.to_string(), status: m.status, reason: m.reason, rejection_reason: m.rejection_reason, approved_by: m.approved_by.map(|v| ID(v.to_string())), approved_at: m.approved_at, created_at: m.created_at } } }
-impl CompOffClaimDto { pub fn with_employee(mut self,name:String,code:String)->Self{self.employee_name=Some(name);self.employee_code=Some(code);self} }
+pub struct CompOffClaimDto {
+    pub id: ID,
+    pub employee_id: ID,
+    pub employee_name: Option<String>,
+    pub employee_code: Option<String>,
+    pub worked_date: NaiveDate,
+    pub units: String,
+    pub status: String,
+    pub reason: Option<String>,
+    pub rejection_reason: Option<String>,
+    pub approved_by: Option<ID>,
+    pub approved_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+impl From<comp_off_claim::Model> for CompOffClaimDto {
+    fn from(m: comp_off_claim::Model) -> Self {
+        Self {
+            id: ID(m.id.to_string()),
+            employee_id: ID(m.employee_id.to_string()),
+            employee_name: None,
+            employee_code: None,
+            worked_date: m.worked_date,
+            units: m.units.to_string(),
+            status: m.status,
+            reason: m.reason,
+            rejection_reason: m.rejection_reason,
+            approved_by: m.approved_by.map(|v| ID(v.to_string())),
+            approved_at: m.approved_at,
+            created_at: m.created_at,
+        }
+    }
+}
+impl CompOffClaimDto {
+    pub fn with_employee(mut self, name: String, code: String) -> Self {
+        self.employee_name = Some(name);
+        self.employee_code = Some(code);
+        self
+    }
+}
 
 #[derive(SimpleObject, Clone, Debug)]
 #[graphql(name = "CompOffBalance")]
-pub struct CompOffBalanceDto { pub earned_units: String, pub reserved_units: String, pub used_units: String, pub expired_units: String, pub available_units: String }
+pub struct CompOffBalanceDto {
+    pub pending_earning_units: String,
+    pub earned_units: String,
+    pub reserved_units: String,
+    pub used_units: String,
+    pub expired_units: String,
+    pub available_units: String,
+}
 
 #[derive(SimpleObject, Clone, Debug)]
 #[graphql(name = "ApprovedCompOffLeave")]
@@ -377,10 +469,26 @@ pub struct ApprovedCompOffLeaveDto {
 }
 
 #[derive(InputObject, Clone, Debug)]
-pub struct SubmitCompOffClaimInput { pub worked_date: NaiveDate, pub units: String, pub reason: Option<String> }
+pub struct SubmitCompOffClaimInput {
+    pub worked_date: NaiveDate,
+    pub units: String,
+    pub reason: Option<String>,
+}
 
 #[derive(InputObject, Clone, Debug)]
-pub struct UpsertCompOffPolicyInput { pub id: Option<ID>, pub designation_id: Option<ID>, pub employee_id: Option<ID>, pub enabled: bool, pub validity_days: i32, pub claim_deadline_days: i32, pub monthly_earning_limit: Option<String>, pub yearly_earning_limit: Option<String>, pub max_unused_balance: Option<String>, pub allow_approved_leave_cancellation: bool }
+pub struct UpsertCompOffPolicyInput {
+    pub earning_approval_mode: Option<crate::services::comp_off_earning_mode::CompOffEarningMode>,
+    pub id: Option<ID>,
+    pub designation_id: Option<ID>,
+    pub employee_id: Option<ID>,
+    pub enabled: bool,
+    pub validity_days: i32,
+    pub claim_deadline_days: i32,
+    pub monthly_earning_limit: Option<String>,
+    pub yearly_earning_limit: Option<String>,
+    pub max_unused_balance: Option<String>,
+    pub allow_approved_leave_cancellation: bool,
+}
 
 impl From<leave_request::Model> for LeaveRequestDto {
     fn from(m: leave_request::Model) -> Self {
@@ -455,7 +563,10 @@ mod tests {
 
     #[test]
     fn leave_approval_scope_requires_a_valid_exact_permission_scope() {
-        assert_eq!(leave_approval_scope_from_claims(&approval_claims(None)), None);
+        assert_eq!(
+            leave_approval_scope_from_claims(&approval_claims(None)),
+            None
+        );
         assert_eq!(
             leave_approval_scope_from_claims(&approval_claims(Some("INVALID"))),
             None
@@ -529,7 +640,7 @@ mod tests {
                 applied_at: Utc::now(),
                 workflow_instance_id: Some(ID(Uuid::new_v4().to_string())),
                 approval_snapshot_cache: LeaveApprovalSnapshotCache::default(),
-            pending_stage_snapshot: None,
+                pending_stage_snapshot: None,
             }
         }
     }
@@ -552,11 +663,12 @@ mod tests {
         let response = Schema::build(TestQuery, EmptyMutation, EmptySubscription)
             .data(claims)
             .finish()
-            .execute(Request::new(
-                "{ leaveRequest { pendingApprovalStepId } }",
-            ))
+            .execute(Request::new("{ leaveRequest { pendingApprovalStepId } }"))
             .await;
-        assert!(response.errors.is_empty(), "unexpected response: {response:?}");
+        assert!(
+            response.errors.is_empty(),
+            "unexpected response: {response:?}"
+        );
         assert_eq!(
             response.data.into_json().expect("GraphQL JSON"),
             serde_json::json!({"leaveRequest": {"pendingApprovalStepId": null}})
@@ -575,7 +687,10 @@ mod tests {
                 "{ leaveRequest { viewerMayApprove pendingApprovalStepId } }",
             ))
             .await;
-        assert!(response.errors.is_empty(), "unexpected response: {response:?}");
+        assert!(
+            response.errors.is_empty(),
+            "unexpected response: {response:?}"
+        );
         assert_eq!(
             response.data.into_json().expect("GraphQL JSON"),
             serde_json::json!({

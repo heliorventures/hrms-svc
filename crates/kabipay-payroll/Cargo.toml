@@ -11,6 +11,8 @@ name = "kabipay-payroll"
 path = "src/main.rs"
 
 [dependencies]
+kabipay-leave = { path = "../kabipay-leave" }
+kabipay-payables = { path = "../kabipay-payables" }
 kabipay-organization-tenant = {path="../kabipay-organization-tenant"}
 kabipay-organization-protocol = {path="../kabipay-organization-protocol"}
 kabipay-loans = { path = "../kabipay-loans" }
@@ -39,4 +41,5 @@ dotenvy.workspace = true
 rust_decimal.workspace = true
 
 [dev-dependencies]
+kabipay-expense = { path = "../kabipay-expense" }
 sea-orm = { workspace = true, features = ["proxy"] }

@@ -49,7 +49,7 @@ impl JobIntent {
             OrganizationOperation::PayrollDraft | OrganizationOperation::PayrollFinalize
         ) && p.authority_kind == AuthorityKind::OrganizationGrant
             && p.employee_scope == "ALL"
-            && p.capability == "payroll:manage"
+            && p.capability == c.operation.capability()
             && p.employee_id.is_none()
             && p.scope_employee_id.is_none()
             && self.tenant_id == tenant
@@ -173,7 +173,7 @@ pub async fn authorize(
         authority_kind: auth.kind,
         authority_ref: auth.id,
         authority_version: version(auth.version)?,
-        capability: Capability::parse("payroll:manage").map_err(|_| denied())?,
+        capability: Capability::parse(command.operation.capability()).map_err(|_| denied())?,
         resource_type: command.operation.resource_type().into(),
         resource_id: command.resource_id,
         expected_resource_version: version(command.expected_version)?,
@@ -206,7 +206,7 @@ mod tests {
             authority_kind: AuthorityKind::OrganizationGrant,
             authority_id: Uuid::new_v4(),
             authority_version: 5,
-            capability: "payroll:manage".into(),
+            capability: "payroll:prepare".into(),
             employee_scope: "ALL".into(),
             employee_id: None,
             scope_employee_id: None,

@@ -14,14 +14,14 @@ use kabipay_db_entities::tenant::d0015_expense::{expense, expense_category, expe
 use kabipay_db_entities::tenant::d0025_workflow::{
     workflow, workflow_action, workflow_instance, workflow_step,
 };
-use kabipay_db_entities::tenant::d0033_travel_request::travel_request;
 use kabipay_db_entities::tenant::d0027_communication_audit::notification;
+use kabipay_db_entities::tenant::d0033_travel_request::travel_request;
 use rust_decimal::Decimal;
+use sea_orm::sea_query::LockType;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseConnection, DatabaseTransaction,
     EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set, TransactionTrait,
 };
-use sea_orm::sea_query::LockType;
 use std::str::FromStr;
 use uuid::Uuid;
 
@@ -176,8 +176,12 @@ pub async fn submit_expense(
     }
 
     super::request_file_service::require_submission_file(
-        &txn, tenant_id, logged_in_user_id, receipt_id,
-    ).await?;
+        &txn,
+        tenant_id,
+        logged_in_user_id,
+        receipt_id,
+    )
+    .await?;
 
     if let Some(tid) = travel_request_id {
         let t = travel_request::Entity::find()
@@ -228,7 +232,15 @@ pub async fn submit_expense(
 
     try_attach_expense_workflow(&txn, tenant_id, id, now).await?;
 
-    crate::email_emit::emit_active_step(&txn,tenant_id,id,kabipay_common::important_email::EmailResourceType::Expense,logged_in_user_id,now).await?;
+    crate::email_emit::emit_active_step(
+        &txn,
+        tenant_id,
+        id,
+        kabipay_common::important_email::EmailResourceType::Expense,
+        logged_in_user_id,
+        now,
+    )
+    .await?;
     txn.commit().await?;
 
     expense::Entity::find_by_id(id)
@@ -348,11 +360,16 @@ mod currency_tests {
     #[test]
     fn monetary_input_accepts_only_insignificant_precision_beyond_two_decimals() {
         assert_eq!(
-            parse_amount("751.0000").expect("padded database amount").to_string(),
+            parse_amount("751.0000")
+                .expect("padded database amount")
+                .to_string(),
             "751.0000"
         );
         assert_eq!(
-            parse_amount("751.2300").expect("padded two-decimal amount").normalize().to_string(),
+            parse_amount("751.2300")
+                .expect("padded two-decimal amount")
+                .normalize()
+                .to_string(),
             "751.23"
         );
         assert!(parse_amount("751.0010").is_err());
@@ -370,15 +387,13 @@ const POLICY_DES: &str = "DESIGNATION";
 const POLICY_ROLE: &str = "ROLE";
 
 fn expense_month_bounds(d: NaiveDate) -> (NaiveDate, NaiveDate) {
-    let first = NaiveDate::from_ymd_opt(d.year(), d.month(), 1)
-        .expect("valid month first day");
+    let first = NaiveDate::from_ymd_opt(d.year(), d.month(), 1).expect("valid month first day");
     let (ny, nm) = if d.month() == 12 {
         (d.year() + 1, 1)
     } else {
         (d.year(), d.month() + 1)
     };
-    let next_first =
-        NaiveDate::from_ymd_opt(ny, nm, 1).expect("valid next month first day");
+    let next_first = NaiveDate::from_ymd_opt(ny, nm, 1).expect("valid next month first day");
     let last = next_first
         .pred_opt()
         .expect("day before first of month exists");
@@ -475,7 +490,10 @@ pub async fn resolve_expense_submit_constraints(
         .collect();
 
     let tier_models: Vec<&expense_policy::Model> = if applicable.is_empty() {
-        policies.iter().filter(|p| p.applicable_to == POLICY_ALL).collect()
+        policies
+            .iter()
+            .filter(|p| p.applicable_to == POLICY_ALL)
+            .collect()
     } else {
         let best = applicable
             .iter()
@@ -678,11 +696,11 @@ pub async fn approve_expense(
     approved_amount: Option<Decimal>,
 ) -> KabiPayResult<expense::Model> {
     let txn = db.begin().await?;
+    kabipay_payables::lock_current_identity(&txn,tenant_id,authority.actor_user_id).await?;
+    kabipay_payables::lock(&txn,tenant_id).await?;
     let model = lock_pending_expense(&txn, tenant_id, expense_id).await?;
-    let (actor, _subject) = lock_and_validate_decision_employees(
-        &txn, tenant_id, authority, model.employee_id,
-    )
-    .await?;
+    let (actor, _subject) =
+        lock_and_validate_decision_employees(&txn, tenant_id, authority, model.employee_id).await?;
     let action_authority = workflow_authority(authority, actor);
     let now = Utc::now();
     let (instance, current_step) = lock_current_workflow(
@@ -695,7 +713,11 @@ pub async fn approve_expense(
     )
     .await?;
     workflow_approval::assert_workflow_step_actor(
-        &txn, tenant_id, model.employee_id, &current_step, &action_authority,
+        &txn,
+        tenant_id,
+        model.employee_id,
+        &current_step,
+        &action_authority,
     )
     .await?;
     let action = workflow_action::ActiveModel {
@@ -730,7 +752,15 @@ pub async fn approve_expense(
         active_instance.current_step_id = Set(Some(next.id));
         active_instance.updated_at = Set(now);
         active_instance.update(&txn).await?;
-        crate::email_emit::emit_active_step(&txn,tenant_id,expense_id,kabipay_common::important_email::EmailResourceType::Expense,authority.actor_user_id,now).await?;
+        crate::email_emit::emit_active_step(
+            &txn,
+            tenant_id,
+            expense_id,
+            kabipay_common::important_email::EmailResourceType::Expense,
+            authority.actor_user_id,
+            now,
+        )
+        .await?;
         txn.commit().await?;
         return expense::Entity::find_by_id(expense_id)
             .one(db)
@@ -745,10 +775,24 @@ pub async fn approve_expense(
     active_instance.update(&txn).await?;
     let approved_financial = resolve_final_approved_amount(model.amount, approved_amount)?;
     finalize_expense_approval(
-        &txn, tenant_id, expense_id, authority.actor_user_id, approved_financial, now,
+        &txn,
+        tenant_id,
+        expense_id,
+        authority.actor_user_id,
+        approved_financial,
+        now,
     )
     .await?;
-    crate::email_emit::emit_outcome(&txn,tenant_id,expense_id,kabipay_common::important_email::EmailResourceType::Expense,authority.actor_user_id,action.id,now).await?;
+    crate::email_emit::emit_outcome(
+        &txn,
+        tenant_id,
+        expense_id,
+        kabipay_common::important_email::EmailResourceType::Expense,
+        authority.actor_user_id,
+        action.id,
+        now,
+    )
+    .await?;
     after_successful_commit(txn.commit(), || async {
         let out = expense::Entity::find_by_id(expense_id)
             .one(db)
@@ -786,11 +830,11 @@ pub async fn reject_expense(
     rejection_reason: Option<String>,
 ) -> KabiPayResult<expense::Model> {
     let txn = db.begin().await?;
+    kabipay_payables::lock_current_identity(&txn,tenant_id,authority.actor_user_id).await?;
+    kabipay_payables::lock(&txn,tenant_id).await?;
     let model = lock_pending_expense(&txn, tenant_id, expense_id).await?;
-    let (actor, _subject) = lock_and_validate_decision_employees(
-        &txn, tenant_id, authority, model.employee_id,
-    )
-    .await?;
+    let (actor, _subject) =
+        lock_and_validate_decision_employees(&txn, tenant_id, authority, model.employee_id).await?;
     let action_authority = workflow_authority(authority, actor);
     let (instance, current_step) = lock_current_workflow(
         &txn,
@@ -802,7 +846,11 @@ pub async fn reject_expense(
     )
     .await?;
     workflow_approval::assert_workflow_step_actor(
-        &txn, tenant_id, model.employee_id, &current_step, &action_authority,
+        &txn,
+        tenant_id,
+        model.employee_id,
+        &current_step,
+        &action_authority,
     )
     .await?;
     let now = Utc::now();
@@ -840,7 +888,16 @@ pub async fn reject_expense(
         .one(&txn)
         .await?
         .ok_or_else(|| KabiPayError::Internal("updated expense not found".into()))?;
-    crate::email_emit::emit_outcome(&txn,tenant_id,expense_id,kabipay_common::important_email::EmailResourceType::Expense,authority.actor_user_id,action.id,now).await?;
+    crate::email_emit::emit_outcome(
+        &txn,
+        tenant_id,
+        expense_id,
+        kabipay_common::important_email::EmailResourceType::Expense,
+        authority.actor_user_id,
+        action.id,
+        now,
+    )
+    .await?;
     after_successful_commit(txn.commit(), || async {
         let msg = format!(
             "Your expense claim \"{}\" was rejected.{}",
@@ -909,71 +966,42 @@ pub async fn upsert_expense_category(
     tenant_id: Uuid,
     id: Option<Uuid>,
     name: &str,
-    code: &str,
     max_amount_per_claim: Option<Decimal>,
 ) -> KabiPayResult<expense_category::Model> {
     let name = name.trim();
-    let code = code.trim().to_ascii_uppercase();
-    if name.is_empty() || code.is_empty() {
+    if name.is_empty() || name.chars().count() > 255 || name.chars().any(char::is_control) {
         return Err(KabiPayError::Validation(
-            "category name and code are required".into(),
+            "category name must contain 1 to 255 characters without control characters".into(),
         ));
     }
     let now = Utc::now();
-    if let Some(mid) = id {
-        let m = expense_category::Entity::find()
-            .filter(expense_category::Column::Id.eq(mid))
+    if let Some(id) = id {
+        let row = expense_category::Entity::find()
+            .filter(expense_category::Column::Id.eq(id))
             .filter(expense_category::Column::TenantId.eq(tenant_id))
             .one(db)
             .await?
             .ok_or_else(|| KabiPayError::NotFound {
                 entity: "expense_category",
-                id: mid.to_string(),
+                id: id.to_string(),
             })?;
-        if m.is_deleted {
+        if row.is_deleted {
             return Err(KabiPayError::Validation(
                 "cannot update a deleted expense category".into(),
             ));
         }
-        let dup = expense_category::Entity::find()
-            .filter(expense_category::Column::TenantId.eq(tenant_id))
-            .filter(expense_category::Column::Code.eq(code.clone()))
-            .filter(expense_category::Column::Id.ne(mid))
-            .filter(expense_category::Column::IsDeleted.eq(false))
-            .one(db)
-            .await?;
-        if dup.is_some() {
-            return Err(KabiPayError::Validation(format!(
-                "expense category code `{code}` is already in use"
-            )));
-        }
-        let mut am: expense_category::ActiveModel = m.into();
-        am.name = Set(name.to_string());
-        am.code = Set(code.clone());
-        am.max_amount_per_claim = Set(max_amount_per_claim);
-        am.updated_at = Set(now);
-        am.update(db).await?;
-        expense_category::Entity::find_by_id(mid)
-            .one(db)
-            .await?
-            .ok_or_else(|| KabiPayError::Internal("updated expense category not found".into()))
-    } else {
-        let exists = expense_category::Entity::find()
-            .filter(expense_category::Column::TenantId.eq(tenant_id))
-            .filter(expense_category::Column::Code.eq(code.clone()))
-            .filter(expense_category::Column::IsDeleted.eq(false))
-            .one(db)
-            .await?;
-        if exists.is_some() {
-            return Err(KabiPayError::Validation(format!(
-                "expense category code `{code}` is already in use"
-            )));
-        }
-        let pk = Uuid::new_v4();
-        let am = expense_category::ActiveModel {
-            id: Set(pk),
+        let mut update: expense_category::ActiveModel = row.into();
+        update.name = Set(name.into());
+        update.max_amount_per_claim = Set(max_amount_per_claim);
+        update.updated_at = Set(now);
+        return update.update(db).await.map_err(KabiPayError::from);
+    }
+    for ordinal in 0..100 {
+        let code = kabipay_common::master_code::master_code_candidate(name, ordinal, 50)?;
+        let row = expense_category::ActiveModel {
+            id: Set(Uuid::new_v4()),
             tenant_id: Set(tenant_id),
-            name: Set(name.to_string()),
+            name: Set(name.into()),
             code: Set(code),
             max_amount_per_claim: Set(max_amount_per_claim),
             is_deleted: Set(false),
@@ -982,14 +1010,23 @@ pub async fn upsert_expense_category(
             created_at: Set(now),
             updated_at: Set(now),
         };
-        am.insert(db).await?;
-        expense_category::Entity::find_by_id(pk)
-            .one(db)
-            .await?
-            .ok_or_else(|| KabiPayError::Internal("inserted expense category not found".into()))
+        match row.insert(db).await {
+            Ok(row) => return Ok(row),
+            Err(error)
+                if matches!(
+                    kabipay_common::db_constraint::constraint_name(&error),
+                    Some("uq_expense_category_tenant_code" | "uq_expense_category_normalized_code")
+                ) =>
+            {
+                continue
+            }
+            Err(error) => return Err(error.into()),
+        }
     }
+    Err(KabiPayError::Conflict(
+        "could not allocate an expense category code".into(),
+    ))
 }
-
 pub async fn delete_expense_category(
     db: &DatabaseConnection,
     tenant_id: Uuid,
@@ -1021,74 +1058,21 @@ pub async fn delete_expense_category(
 pub async fn mark_expense_payment_status(
     db: &DatabaseConnection,
     tenant_id: Uuid,
+    claims: &kabipay_common::context::ClientClaims,
     expense_id: Uuid,
     new_payment_status: &str,
     payment_reference: Option<&str>,
+    payment_evidence: Option<serde_json::Value>,
 ) -> KabiPayResult<expense::Model> {
-    let pst = normalize_expense_payment_status_wire(new_payment_status)?;
-    let m = expense::Entity::find()
-        .filter(expense::Column::Id.eq(expense_id))
-        .filter(expense::Column::TenantId.eq(tenant_id))
-        .filter(expense::Column::IsDeleted.eq(false))
-        .one(db)
-        .await?
-        .ok_or_else(|| KabiPayError::NotFound {
-            entity: "expense",
-            id: expense_id.to_string(),
-        })?;
-    if m.status != STATUS_APPROVED && m.status != STATUS_PARTIAL_APPROVED {
-        return Err(KabiPayError::Validation(
-            "payment status can only change for financially approved expense claims".into(),
-        ));
-    }
-    let now = Utc::now();
-    let mut am: expense::ActiveModel = m.into();
-    am.payment_status = Set(pst.to_string());
-    match pst {
-        PAYMENT_STATUS_PAID => {
-            am.paid_at = Set(Some(now));
-            let pref = payment_reference.map(str::trim).filter(|x| !x.is_empty());
-            am.payment_reference = Set(pref.map(|s| s.to_string()));
-        }
-        PAYMENT_STATUS_PENDING => {
-            am.paid_at = Set(None);
-            am.payment_reference = Set(
-                payment_reference
-                    .map(str::trim)
-                    .filter(|x| !x.is_empty())
-                    .map(|s| s.to_string()),
-            );
-        }
-        PAYMENT_STATUS_NONE => {
-            am.paid_at = Set(None);
-            am.payment_reference = Set(None);
-        }
-        PAYMENT_STATUS_FAILED => {
-            am.paid_at = Set(None);
-            let pref = payment_reference.map(str::trim).filter(|x| !x.is_empty());
-            am.payment_reference = Set(pref.map(|s| s.to_string()));
-        }
-        PAYMENT_STATUS_ON_HOLD => {
-            am.paid_at = Set(None);
-            let pref = payment_reference.map(str::trim).filter(|x| !x.is_empty());
-            am.payment_reference = Set(pref.map(|s| s.to_string()));
-        }
-        _ => {
-            return Err(KabiPayError::Internal(
-                "normalized payment status unexpectedly failed to match constants".into(),
-            ));
-        }
-    }
-    am.updated_at = Set(now);
-    am.update(db).await?;
-
-    expense::Entity::find_by_id(expense_id)
-        .one(db)
-        .await?
-        .ok_or_else(|| KabiPayError::Internal("expense missing after payment update".into()))
+    super::expense_liability::mark_payment_status(db,tenant_id,claims,expense_id,new_payment_status,payment_reference,payment_evidence).await
 }
 
-fn expense_policy_validate_scope(applicable_to: &str, dept: Option<Uuid>, des: Option<Uuid>, rol: Option<Uuid>) -> KabiPayResult<()> {
+fn expense_policy_validate_scope(
+    applicable_to: &str,
+    dept: Option<Uuid>,
+    des: Option<Uuid>,
+    rol: Option<Uuid>,
+) -> KabiPayResult<()> {
     let at = applicable_to.trim();
     match at {
         POLICY_ALL => {

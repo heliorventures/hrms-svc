@@ -2,7 +2,7 @@
 use super::{
     contribution_calculation::calculate_contributions,
     contribution_rules::*,
-    payroll_rules::{amount, calculate_period, money, CalculatedPeriod, PeriodInput},
+    payroll_rules::{amount, money, CalculatedPeriod, PeriodInput},
 };
 use kabipay_common::{KabiPayError, KabiPayResult};
 use kabipay_tax::domain::{
@@ -38,6 +38,8 @@ pub struct EmployeePayrollInput {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PreparedEmployeePayroll {
+    #[serde(default)]
+    pub payables: Option<super::payroll_liability_model::PayrollPayables>,
     #[serde(default)]
     pub loan_recovery: Option<super::loan_recovery::ReviewedLoanRecovery>,
     #[serde(default)]
@@ -180,8 +182,9 @@ pub(crate) fn calculate_with_arrears(
     .into_iter()
     .map(|(k, v)| (k.into(), Some(money(v).to_string())))
     .collect();
-    let calculation = calculate_period(&period)?;
+    let calculation = super::payroll_rules::calculate_reviewed_period(&period)?;
     Ok(PreparedEmployeePayroll {
+        payables: None,
         loan_recovery: None,
         arrears: Vec::new(),
         input: period,

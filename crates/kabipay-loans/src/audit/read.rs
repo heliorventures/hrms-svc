@@ -75,7 +75,10 @@ pub async fn inspect_loan_financials(
             })
         })
         .collect::<LoanResult<Vec<_>>>()?;
+    let revision_row = store::one(tx, "SELECT COALESCE((SELECT revision FROM loan_employee_state WHERE tenant_id=$1 AND employee_id=$2),0)::bigint AS revision", vec![tenant.into(), account.employee_id.into()]).await?.ok_or(LoanModuleError::NotFound)?;
+    let employee_revision: i64 = revision_row.try_get("", "revision")?;
     Ok(LoanFinancialFacts {
+        employee_revision,
         loan_id: loan,
         employee_id: account.employee_id,
         account_version: account.version,

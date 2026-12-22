@@ -70,7 +70,7 @@ fn bounded_read(path: &str) -> Result<Vec<u8>> {
 }
 pub async fn run(args: Arguments) -> Result<()> {
     if args.command == "help" {
-        println!("tenant-import validate|preview|apply|reconcile --package PATH --options PATH --output NEW_DIRECTORY\napply additionally requires --plan PATH --confirm DIGEST; replacement also requires --replace --writes-paused. Backup defaults to REQUIRED with --pg-bin PATH; an explicit reviewed replacement_backup SKIP reason may be supplied in options. Optional --env-file PATH. No command migrates or deploys.");
+        println!("tenant-import validate|preview|apply|reconcile --package PATH --options PATH --output NEW_DIRECTORY\nEmployee creation requires options probation_import_mode HISTORICAL or NEW_HIRE; see README.md. apply additionally requires --plan PATH --confirm DIGEST; replacement also requires --replace --writes-paused. Backup defaults to REQUIRED with --pg-bin PATH; an explicit reviewed replacement_backup SKIP reason may be supplied in options. Optional --env-file PATH. No command migrates or deploys.");
         return Ok(());
     }
     let bytes = bounded_read(args.required("--package")?)?;

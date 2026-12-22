@@ -47,6 +47,7 @@ pub trait SourceAdapter: Send + Sync {
 
 /// Constructible only after signature, exact intent, fresh policy and locked
 /// source installation checks succeed. Wire DTOs cannot manufacture this proof.
+#[derive(Clone, Debug)]
 pub struct VerifiedRuntimeAuthorization {
     pub(crate) policy: RuntimeAuthorization,
     pub(crate) operation: OrganizationOperation,
@@ -55,6 +56,7 @@ pub struct VerifiedRuntimeAuthorization {
     pub(crate) local_user_id: Option<Uuid>,
     pub(crate) request_body: Vec<u8>,
     pub(crate) request_hash: String,
+    pub(crate) transaction_binding: crate::payroll_authority::TransactionBinding,
 }
 impl std::ops::Deref for VerifiedRuntimeAuthorization {
     type Target = RuntimeAuthorization;
@@ -79,6 +81,12 @@ impl VerifiedRuntimeAuthorization {
     pub fn local_user_id(&self) -> Option<Uuid> {
         self.local_user_id
     }
+    pub fn employee_business_date(&self) -> KabiPayResult<chrono::NaiveDate> {
+        let value = self.entitlements.as_ref().ok_or_else(unavailable)?;
+        value.require_tenant(self.tenant_id)?;
+        value.require("EMPLOYEE")?;
+        Ok(value.business_date())
+    }
     pub fn payroll_business_date(&self) -> KabiPayResult<chrono::NaiveDate> {
         let value = self.entitlements.as_ref().ok_or_else(unavailable)?;
         value.require_tenant(self.tenant_id)?;
@@ -86,13 +94,7 @@ impl VerifiedRuntimeAuthorization {
         Ok(value.business_date())
     }
     pub fn payroll_authority(&self) -> KabiPayResult<VerifiedPayrollAuthority<'_>> {
-        if !matches!(
-            self.operation,
-            OrganizationOperation::PayrollDraft | OrganizationOperation::PayrollFinalize
-        ) || self.capability != "payroll:manage"
-            || self.employee_scope != "ALL"
-            || self.authority_kind != AuthorityKind::OrganizationGrant
-        {
+        if !crate::payroll_authority::is_payroll_policy(self.operation, &self.policy) {
             return Err(unavailable());
         }
         let entitlements = self.entitlements.as_ref().ok_or_else(unavailable)?;
@@ -105,6 +107,13 @@ impl VerifiedRuntimeAuthorization {
     }
 }
 impl VerifiedPayrollAuthority<'_> {
+    pub fn operation(&self) -> OrganizationOperation {
+        self.authorization.operation
+    }
+    /// Owned proof remains sealed; it is never a deserializable wire authority.
+    pub fn fence(&self) -> crate::VerifiedPayrollFence {
+        crate::VerifiedPayrollFence::new(self.authorization.clone())
+    }
     pub fn local_user_id(&self) -> Option<Uuid> {
         self.authorization.local_user_id()
     }
@@ -584,7 +593,8 @@ pub async fn run<A: SourceAdapter>(
     if !metadata && !wrapper {
         if matches!(
             operation,
-            OrganizationOperation::EmployeeLoginProvision
+            OrganizationOperation::EmployeeCreate
+                | OrganizationOperation::EmployeeLoginProvision
                 | OrganizationOperation::AccountCreate
                 | OrganizationOperation::AccountUpdate
                 | OrganizationOperation::AccountAccess
@@ -822,6 +832,7 @@ pub async fn run<A: SourceAdapter>(
                         local_user_id,
                         request_body: body.to_vec(),
                         request_hash: hash.clone(),
+                        transaction_binding: crate::payroll_authority::TransactionBinding::load(&tx).await?,
                     },
                     &command,
                 )
@@ -1147,6 +1158,7 @@ mod tests {
             local_user_id: None,
             request_body: Vec::new(),
             request_hash: String::new(),
+            transaction_binding: crate::payroll_authority::TransactionBinding::invalid(),
         };
         assert!(
             verified.payroll_authority().is_err(),
@@ -1160,6 +1172,23 @@ mod tests {
         verified.policy.employee_scope = "ALL".into();
         verified.policy.authority_kind = AuthorityKind::ManagementAssignment;
         assert!(verified.payroll_authority().is_err());
+    }
+    #[test]
+    fn payroll_proof_operation_capability_matrix_rejects_manage_and_wrong_action() {
+        let (_, mut policy, _) = fixture();
+        policy.employee_id = None;
+        for operation in [OrganizationOperation::PayrollDraft, OrganizationOperation::PayrollFinalize] {
+            for capability in ["payroll:prepare", "payroll:generate", "payroll:manage"] {
+                policy.capability = capability.into();
+                assert_eq!(
+                    crate::payroll_authority::is_payroll_policy(operation, &policy),
+                    capability == operation.capability() && capability != "payroll:manage"
+                );
+                policy.employee_scope = "SELF".into();
+                assert!(!crate::payroll_authority::is_payroll_policy(operation, &policy));
+                policy.employee_scope = "ALL".into();
+            }
+        }
     }
     #[test]
     fn recovery_wrappers_require_exact_non_nested_original_intent() {

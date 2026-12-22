@@ -1,6 +1,8 @@
 //! Source-company authorization, command receipts and protected transport.
 mod installation;
 mod jobs;
+mod payroll_authority;
+pub use payroll_authority::{VerifiedPayrollFence, payroll_checker_same_identity};
 pub(crate) mod membership_lifecycle;
 mod routes;
 pub mod email_transport;

@@ -1,6 +1,6 @@
 //! GraphQL DTOs for the tenant Asset Management lifecycle.
 
-use async_graphql::{InputObject, SimpleObject, ID};
+use async_graphql::{InputObject, MaybeUndefined, SimpleObject, ID};
 use chrono::{DateTime, NaiveDate, Utc};
 use kabipay_common::PageInfo;
 use kabipay_db_entities::tenant::d0007_employee_core::employee;
@@ -48,6 +48,7 @@ pub struct AssetDto {
     pub category_code: Option<String>,
     pub name: String,
     pub serial_number: Option<String>,
+    pub configuration_details: Option<String>,
     pub asset_tag: Option<String>,
     pub purchase_value: Option<String>,
     pub purchase_date: Option<NaiveDate>,
@@ -69,6 +70,7 @@ impl AssetDto {
             category_code: category.and_then(|row| row.code),
             name: model.name,
             serial_number: model.serial_number,
+            configuration_details: model.configuration_details,
             asset_tag: model.asset_tag,
             purchase_value: model.purchase_value.map(|value| value.to_string()),
             purchase_date: model.purchase_date,
@@ -103,6 +105,8 @@ pub struct AssetAssignmentDto {
     pub allocated_on: NaiveDate,
     pub expected_return_on: Option<NaiveDate>,
     pub condition_at_allocation: Option<String>,
+    pub accepted_at: Option<DateTime<Utc>>,
+    pub accepted_by_employee_id: Option<ID>,
     pub returned_on: Option<NaiveDate>,
     pub condition_at_return: Option<String>,
     pub return_remarks: Option<String>,
@@ -149,6 +153,10 @@ impl AssetAssignmentDto {
             allocated_on: allocation.allocated_on,
             expected_return_on: allocation.expected_return_on,
             condition_at_allocation: allocation.condition_at_allocation,
+            accepted_at: allocation.accepted_at,
+            accepted_by_employee_id: allocation
+                .accepted_by_employee_id
+                .map(|id| ID(id.to_string())),
             returned_on: return_log.as_ref().map(|row| row.returned_on),
             condition_at_return: return_log
                 .as_ref()
@@ -217,7 +225,7 @@ pub struct AssetEmployeeOptionPage {
 pub struct UpsertAssetCategoryInput {
     pub id: Option<ID>,
     pub name: String,
-    pub code: String,
+    pub code: Option<String>,
 }
 
 #[derive(InputObject, Clone, Debug)]
@@ -226,6 +234,7 @@ pub struct UpsertAssetInput {
     pub asset_category_id: ID,
     pub name: String,
     pub serial_number: Option<String>,
+    pub configuration_details: MaybeUndefined<String>,
     pub asset_tag: Option<String>,
     pub purchase_value: Option<String>,
     pub purchase_date: Option<NaiveDate>,

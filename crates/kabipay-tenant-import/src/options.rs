@@ -15,6 +15,11 @@ pub struct ImportOptions {
     pub connection_host: Option<String>,
     pub db_name: String,
     pub actor_id: Uuid,
+    /// Explicit classification for newly inserted import rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probation_import_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_hire_code_override_reason: Option<String>,
     pub preserved_usernames: Vec<String>,
     pub reviewed_absent_usernames: Vec<String>,
     pub login_by_employee_code: BTreeMap<String, String>,
@@ -34,6 +39,9 @@ pub struct ImportOptions {
 impl ImportOptions {
     pub fn validate(&self) -> Result<()> {
         self.replacement_backup.validate()?;
+        if self.probation_import_mode.as_deref().is_some_and(|mode| !matches!(mode, "HISTORICAL" | "NEW_HIRE")) {
+            bail!("PROBATION_IMPORT_MODE_REQUIRED");
+        }
         if !valid_schema(&self.schema_name)
             || self.runtime_contract_version != 1
             || self.tenant_code.trim().is_empty()

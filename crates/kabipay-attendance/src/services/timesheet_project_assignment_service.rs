@@ -9,11 +9,11 @@ use kabipay_db_entities::tenant::d0010_time_shift_roster::timesheet_project_assi
 use kabipay_db_entities::tenant::d0028_master_data::master_data;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, QueryFilter,
-    Set, TransactionTrait,
+    QueryOrder, QuerySelect, Set, TransactionTrait,
 };
 use uuid::Uuid;
 
-use super::hrms_master_service;
+use super::{hrms_master_service, timesheet_assignment_policy as policy};
 
 pub async fn list_assigned_codes(
     db: &impl ConnectionTrait,
@@ -48,8 +48,19 @@ pub async fn set_assignments_for_employee(
         .collect();
     normalized.sort();
 
-    let catalog = hrms_master_service::list_projects(db, tenant_id, 500).await?;
-    let catalog_set: HashSet<String> = catalog.into_iter().map(|m| m.data_key.to_uppercase()).collect();
+    let txn = db.begin().await?;
+    policy::lock_employee_use(&txn, tenant_id, employee_id).await?;
+    let catalog = master_data::Entity::find()
+        .filter(master_data::Column::TenantId.eq(tenant_id))
+        .filter(master_data::Column::Category.eq(hrms_master_service::CAT_TIMESHEET_PROJECT))
+        .filter(master_data::Column::IsActive.eq(true))
+        .lock_shared()
+        .all(&txn)
+        .await?;
+    let catalog_set: HashSet<String> = catalog
+        .into_iter()
+        .map(|m| m.data_key.to_uppercase())
+        .collect();
 
     for c in &normalized {
         if !catalog_set.contains(c) {
@@ -58,8 +69,6 @@ pub async fn set_assignments_for_employee(
             )));
         }
     }
-
-    let txn = db.begin().await?;
 
     timesheet_project_assignment::Entity::delete_many()
         .filter(timesheet_project_assignment::Column::TenantId.eq(tenant_id))
@@ -100,20 +109,18 @@ pub async fn assert_project_allowed_for_employee(
         return Ok(());
     }
 
-    let catalog = hrms_master_service::list_projects(db, tenant_id, 500).await?;
-    let in_catalog = catalog.iter().any(|m| m.data_key.eq_ignore_ascii_case(&pc));
-    if !in_catalog {
-        return Err(KabiPayError::Validation(format!(
-            "unknown timesheet project: {pc}"
-        )));
-    }
-
+    policy::active_catalogue(
+        db,
+        tenant_id,
+        hrms_master_service::CAT_TIMESHEET_PROJECT,
+        &pc,
+    )
+    .await?;
     let assigned = list_assigned_codes(db, tenant_id, employee_id).await?;
-    if assigned.is_empty() {
-        return Ok(());
-    }
-
-    if assigned.iter().any(|c| c.eq_ignore_ascii_case(&pc)) {
+    let mode = hrms_master_service::load_timesheet_lock_policy(db, tenant_id)
+        .await?
+        .project_assignment_mode;
+    if policy::assignment_allows(mode, &assigned, &pc) {
         Ok(())
     } else {
         Err(KabiPayError::Validation(format!(
@@ -126,16 +133,31 @@ pub async fn visible_projects_for_employee(
     db: &impl ConnectionTrait,
     tenant_id: Uuid,
     employee_id: Uuid,
+    offset: u64,
     limit: u64,
 ) -> KabiPayResult<Vec<master_data::Model>> {
-    let catalog = hrms_master_service::list_projects(db, tenant_id, limit).await?;
-    let assigned = list_assigned_codes(db, tenant_id, employee_id).await?;
-    if assigned.is_empty() {
-        return Ok(catalog);
-    }
-    let set: HashSet<String> = assigned.into_iter().map(|c| c.to_uppercase()).collect();
-    Ok(catalog
+    let mode = hrms_master_service::load_timesheet_lock_policy(db, tenant_id)
+        .await?
+        .project_assignment_mode;
+    let assigned: HashSet<String> = list_assigned_codes(db, tenant_id, employee_id)
+        .await?
         .into_iter()
-        .filter(|m| set.contains(&m.data_key.to_uppercase()))
+        .map(|code| code.to_uppercase())
+        .collect();
+    let rows = master_data::Entity::find()
+        .filter(master_data::Column::TenantId.eq(tenant_id))
+        .filter(master_data::Column::Category.eq(hrms_master_service::CAT_TIMESHEET_PROJECT))
+        .filter(master_data::Column::IsActive.eq(true))
+        .order_by_asc(master_data::Column::DataKey)
+        .all(db)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .filter(|row| {
+            (assigned.is_empty() && mode == policy::ProjectAssignmentMode::OpenActiveProjects)
+                || assigned.contains(&row.data_key.to_uppercase())
+        })
+        .skip(usize::try_from(offset).unwrap_or(usize::MAX))
+        .take(limit.clamp(1, 500) as usize)
         .collect())
 }

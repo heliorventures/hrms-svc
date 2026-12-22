@@ -1,7 +1,10 @@
 //! Allow-listed payslip details, resolved only after the caller is authorized for the payslip.
 use kabipay_common::{KabiPayError, KabiPayResult};
 use kabipay_db_entities::tenant::d0012_payroll::{payroll_compliance_setting, payslip};
-use sea_orm::{ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, QueryFilter, Statement};
+use sea_orm::{
+    ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, FromQueryResult, QueryFilter,
+    QuerySelect, Statement,
+};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -52,6 +55,11 @@ pub struct PayslipEmployeeDetail {
     pub value: String,
 }
 
+#[derive(FromQueryResult)]
+struct EmployeeFieldChoice {
+    payslip_employee_fields: Value,
+}
+
 pub async fn load<C: ConnectionTrait>(
     db: &C,
     tenant: Uuid,
@@ -63,7 +71,10 @@ pub async fn load<C: ConnectionTrait>(
         ));
     }
     let setting = payroll_compliance_setting::Entity::find()
+        .select_only()
+        .column(payroll_compliance_setting::Column::PayslipEmployeeFields)
         .filter(payroll_compliance_setting::Column::TenantId.eq(tenant))
+        .into_model::<EmployeeFieldChoice>()
         .one(db)
         .await?;
     let selected = match setting {
@@ -192,6 +203,8 @@ mod tests {
         assert_eq!(details[0].field, "GENDER");
         assert_eq!(details[0].value, "Female");
         let queries = queries.lock().unwrap();
+        assert!(queries[0]
+            .starts_with("SELECT \"payroll_compliance_setting\".\"payslip_employee_fields\" FROM"));
         assert!(queries[0].contains(&tenant.to_string()));
         assert!(queries[1].contains("e.tenant_id="));
         assert!(queries[1].contains("d.tenant_id=e.tenant_id"));

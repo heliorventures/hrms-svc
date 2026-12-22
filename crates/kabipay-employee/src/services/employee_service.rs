@@ -4,9 +4,7 @@
 //! schema isolation) and the `is_deleted = false` filter (Gap B — soft-delete policy).
 
 use chrono::{NaiveDate, Utc};
-use kabipay_common::client_data_scope::{
-    resolve_employee_scope_filter, EmployeeScopeFilter,
-};
+use kabipay_common::client_data_scope::{resolve_employee_scope_filter, EmployeeScopeFilter};
 use kabipay_common::context::{
     canonical_employment_status, employee_status_allows_login, ClientViewerEmployee, ScopeType,
     EMPLOYMENT_STATUS_TERMINATED,
@@ -15,8 +13,8 @@ use kabipay_common::db_constraint::constraint_name;
 use kabipay_common::{KabiPayError, KabiPayResult};
 use kabipay_db_entities::tenant::d0005_auth_rbac::{user, user_role, user_session};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait,
-    QueryFilter, QueryOrder, QuerySelect, Set, TransactionTrait,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, QueryFilter,
+    QueryOrder, QuerySelect, Set, TransactionTrait,
 };
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -30,10 +28,23 @@ pub use login_administration::{
     create_with_login_for_actor, provision_login_for_actor, reset_linked_user_password_for_actor,
 };
 
-async fn assert_local_reporting_ownership<C:ConnectionTrait>(db:&C, tenant:Uuid)->KabiPayResult<()> {
-    let row=db.query_one(sea_orm::Statement::from_sql_and_values(sea_orm::DbBackend::Postgres,
-        "SELECT 1 AS n WHERE organization_reporting_owned($1)",vec![tenant.into()])).await?;
-    if row.is_some() {return Err(KabiPayError::BusinessRule{code:"ORGANIZATION_REPORTING_MANAGED",message:"Organization workspace manages reporting relationships".into()});}
+async fn assert_local_reporting_ownership<C: ConnectionTrait>(
+    db: &C,
+    tenant: Uuid,
+) -> KabiPayResult<()> {
+    let row = db
+        .query_one(sea_orm::Statement::from_sql_and_values(
+            sea_orm::DbBackend::Postgres,
+            "SELECT 1 AS n WHERE organization_reporting_owned($1)",
+            vec![tenant.into()],
+        ))
+        .await?;
+    if row.is_some() {
+        return Err(KabiPayError::BusinessRule {
+            code: "ORGANIZATION_REPORTING_MANAGED",
+            message: "Organization workspace manages reporting relationships".into(),
+        });
+    }
     Ok(())
 }
 
@@ -47,7 +58,7 @@ fn employee_conflict_for_constraint(constraint: &str) -> Option<KabiPayError> {
             "USER_USERNAME_CONFLICT",
             "username is already in use in this tenant",
         ),
-        "uq_employee_tenant_code" => (
+        "uq_employee_tenant_code" | "uq_employee_normalized_code" => (
             "EMPLOYEE_CODE_CONFLICT",
             "employee code is already in use in this tenant",
         ),
@@ -64,6 +75,45 @@ pub(crate) fn map_employee_db_error(error: sea_orm::DbErr) -> KabiPayError {
     constraint_name(&error)
         .and_then(employee_conflict_for_constraint)
         .unwrap_or(KabiPayError::Database(error))
+}
+
+fn set_explicit_user_id(model: &mut employee::ActiveModel, user_id: Option<Uuid>) {
+    if let Some(user_id) = user_id {
+        model.user_id = Set(Some(user_id));
+    }
+}
+
+fn probation_fact_update_error(error: sea_orm::DbErr) -> KabiPayError {
+    let database = match &error {
+        sea_orm::DbErr::Exec(sea_orm::RuntimeErr::SqlxError(error))
+        | sea_orm::DbErr::Query(sea_orm::RuntimeErr::SqlxError(error)) => error.as_database_error(),
+        _ => None,
+    };
+    if let Some(database) = database {
+        if database.code().as_deref() == Some("PBP01") {
+            let message = match database.message() {
+                "joining date is bound to finalized confirmation and leave history" => Some((
+                    "PROBATION_JOINING_DATE_LOCKED",
+                    "Joining date is bound to finalized probation confirmation and leave history.",
+                )),
+                "probation baseline change requires review; confirmed history is locked"
+                | "probation applicability facts require review"
+                | "probation applicability change requires review" => Some((
+                    "PROBATION_FACTS_REVIEW_REQUIRED",
+                    "Use the probation facts review to change these employment details.",
+                )),
+                "pending probation case must be superseded before changing approval facts" => Some((
+                    "PROBATION_CASE_REVIEW_REQUIRED",
+                    "Review the pending probation case before changing its approval details.",
+                )),
+                _ => None,
+            };
+            if let Some((code, message)) = message {
+                return KabiPayError::BusinessRule { code, message: message.into() };
+            }
+        }
+    }
+    map_employee_db_error(error)
 }
 
 #[cfg(test)]
@@ -91,6 +141,20 @@ mod constraint_mapping_tests {
             "EMPLOYEE_CODE_CONFLICT"
         );
         assert!(employee_conflict_for_constraint("unknown_constraint").is_none());
+    }
+
+    #[test]
+    fn ordinary_patch_sql_only_writes_user_id_when_explicitly_supplied() {
+        use sea_orm::{DbBackend, EntityTrait, QueryTrait};
+        let statement = |user_id| {
+            let mut model = <employee::ActiveModel as Default>::default();
+            model.id = Set(Uuid::new_v4());
+            model.date_of_joining = Set(NaiveDate::from_ymd_opt(2026, 1, 1).unwrap());
+            set_explicit_user_id(&mut model, user_id);
+            employee::Entity::update(model).build(DbBackend::Postgres).to_string()
+        };
+        assert!(!statement(None).contains("\"user_id\""));
+        assert!(statement(Some(Uuid::new_v4())).contains("\"user_id\""));
     }
 }
 
@@ -123,7 +187,9 @@ mod employee_scope_filter_tests {
 mod employee_status_boundary_tests {
     use super::*;
     use sea_orm::entity::prelude::async_trait;
-    use sea_orm::{Database, DbBackend, DbErr, ProxyDatabaseTrait, ProxyExecResult, ProxyRow, Statement};
+    use sea_orm::{
+        Database, DbBackend, DbErr, ProxyDatabaseTrait, ProxyExecResult, ProxyRow, Statement,
+    };
     use std::sync::{Arc, Mutex};
 
     fn new_employee(status: &str) -> NewEmployee {
@@ -228,7 +294,9 @@ mod employee_status_boundary_tests {
 mod login_role_integrity_tests {
     use super::*;
     use sea_orm::entity::prelude::async_trait;
-    use sea_orm::{Database, DbBackend, DbErr, ProxyDatabaseTrait, ProxyExecResult, ProxyRow, Statement};
+    use sea_orm::{
+        Database, DbBackend, DbErr, ProxyDatabaseTrait, ProxyExecResult, ProxyRow, Statement,
+    };
     use std::collections::{BTreeMap, VecDeque};
     use std::sync::{Arc, Mutex};
 
@@ -292,9 +360,15 @@ mod login_role_integrity_tests {
             ("is_active".into(), is_active.into()),
             ("mfa_enabled".into(), false.into()),
             ("mfa_secret".into(), Option::<String>::None.into()),
-            ("last_login_at".into(), Option::<chrono::DateTime<Utc>>::None.into()),
+            (
+                "last_login_at".into(),
+                Option::<chrono::DateTime<Utc>>::None.into(),
+            ),
             ("is_deleted".into(), false.into()),
-            ("deleted_at".into(), Option::<chrono::DateTime<Utc>>::None.into()),
+            (
+                "deleted_at".into(),
+                Option::<chrono::DateTime<Utc>>::None.into(),
+            ),
             ("deleted_by".into(), Option::<Uuid>::None.into()),
             ("created_at".into(), now.into()),
             ("updated_at".into(), now.into()),
@@ -310,7 +384,10 @@ mod login_role_integrity_tests {
             ("description".into(), Option::<String>::None.into()),
             ("is_system_role".into(), true.into()),
             ("is_deleted".into(), is_deleted.into()),
-            ("deleted_at".into(), Option::<chrono::DateTime<Utc>>::None.into()),
+            (
+                "deleted_at".into(),
+                Option::<chrono::DateTime<Utc>>::None.into(),
+            ),
             ("deleted_by".into(), Option::<Uuid>::None.into()),
             ("created_at".into(), now.into()),
             ("updated_at".into(), now.into()),
@@ -373,12 +450,8 @@ mod login_role_integrity_tests {
     async fn create_with_login_rejects_cross_tenant_role_before_account_writes() {
         let tenant_id = Uuid::new_v4();
         let role_id = Uuid::new_v4();
-        let (db, events) = scripted_connection(vec![Ok(vec![role_row(
-            role_id,
-            Uuid::new_v4(),
-            false,
-        )])])
-        .await;
+        let (db, events) =
+            scripted_connection(vec![Ok(vec![role_row(role_id, Uuid::new_v4(), false)])]).await;
 
         let error = create_with_login(
             &db,
@@ -392,7 +465,9 @@ mod login_role_integrity_tests {
         assert_eq!(error.code(), "NOT_FOUND");
         let events = events.lock().expect("event recorder");
         assert!(
-            !events.iter().any(|event| event.contains("INSERT INTO \"user\"")),
+            !events
+                .iter()
+                .any(|event| event.contains("INSERT INTO \"user\"")),
             "events={events:?}"
         );
     }
@@ -404,23 +479,22 @@ mod login_role_integrity_tests {
         let (db, events) =
             scripted_connection(vec![Ok(vec![role_row(role_id, tenant_id, true)])]).await;
 
-        let error = provision_login(
-            &db,
-            tenant_id,
-            Uuid::new_v4(),
-            login_account(vec![role_id]),
-        )
-        .await
-        .expect_err("deleted role must be rejected");
+        let error = provision_login(&db, tenant_id, Uuid::new_v4(), login_account(vec![role_id]))
+            .await
+            .expect_err("deleted role must be rejected");
 
         assert_eq!(error.code(), "NOT_FOUND");
         let events = events.lock().expect("event recorder");
         assert!(
-            !events.iter().any(|event| event.contains("FROM \"employee\"")),
+            !events
+                .iter()
+                .any(|event| event.contains("FROM \"employee\"")),
             "events={events:?}"
         );
         assert!(
-            !events.iter().any(|event| event.contains("INSERT INTO \"user\"")),
+            !events
+                .iter()
+                .any(|event| event.contains("INSERT INTO \"user\"")),
             "events={events:?}"
         );
     }
@@ -429,19 +503,16 @@ mod login_role_integrity_tests {
     async fn active_employee_linked_login_rejects_zero_active_roles() {
         let tenant_id = Uuid::new_v4();
         let user_id = Uuid::new_v4();
-        let (db, _events) =
-            scripted_connection(vec![Ok(vec![user_row(user_id, tenant_id, true)]), Ok(vec![])])
-                .await;
+        let (db, _events) = scripted_connection(vec![
+            Ok(vec![user_row(user_id, tenant_id, true)]),
+            Ok(vec![]),
+        ])
+        .await;
 
-        let error = sync_linked_user_status(
-            &db,
-            tenant_id,
-            Some(user_id),
-            Some("ACTIVE"),
-            "ACTIVE",
-        )
-            .await
-            .expect_err("an active employee-linked login must retain an active role");
+        let error =
+            sync_linked_user_status(&db, tenant_id, Some(user_id), Some("ACTIVE"), "ACTIVE")
+                .await
+                .expect_err("an active employee-linked login must retain an active role");
 
         assert_eq!(error.code(), "ACTIVE_LOGIN_ROLE_REQUIRED");
     }
@@ -456,13 +527,7 @@ mod login_role_integrity_tests {
         ])
         .await;
 
-        sync_linked_user_status(
-            &db,
-            tenant_id,
-            Some(user_id),
-            Some("ACTIVE"),
-            "TERMINATED",
-        )
+        sync_linked_user_status(&db, tenant_id, Some(user_id), Some("ACTIVE"), "TERMINATED")
             .await
             .expect("termination must not require a role assignment");
 
@@ -474,7 +539,9 @@ mod login_role_integrity_tests {
             "events={events:?}"
         );
         assert!(
-            !events.iter().any(|event| event.contains("FROM \"user_role\"")),
+            !events
+                .iter()
+                .any(|event| event.contains("FROM \"user_role\"")),
             "deactivation must not be blocked by role lookup: events={events:?}"
         );
     }
@@ -485,15 +552,10 @@ mod login_role_integrity_tests {
         let user_id = Uuid::new_v4();
         let (db, _events) = scripted_connection(vec![Ok(Vec::new())]).await;
 
-        let error = sync_linked_user_status(
-            &db,
-            tenant_id,
-            Some(user_id),
-            Some("ACTIVE"),
-            "ACTIVE",
-        )
-            .await
-            .expect_err("an employee cannot link a user outside the tenant");
+        let error =
+            sync_linked_user_status(&db, tenant_id, Some(user_id), Some("ACTIVE"), "ACTIVE")
+                .await
+                .expect_err("an employee cannot link a user outside the tenant");
 
         assert_eq!(error.code(), "NOT_FOUND");
     }
@@ -524,15 +586,9 @@ mod login_role_integrity_tests {
         let (db, events) =
             scripted_connection(vec![Ok(vec![user_row(user_id, tenant_id, false)])]).await;
 
-        sync_linked_user_status(
-            &db,
-            tenant_id,
-            Some(user_id),
-            Some("ACTIVE"),
-            "ON_LEAVE",
-        )
-        .await
-        .expect("ordinary status changes must preserve explicit account activity");
+        sync_linked_user_status(&db, tenant_id, Some(user_id), Some("ACTIVE"), "ON_LEAVE")
+            .await
+            .expect("ordinary status changes must preserve explicit account activity");
 
         let events = events.lock().expect("event recorder");
         assert!(!events.iter().any(|event| event.contains("UPDATE \"user\"")));
@@ -578,8 +634,7 @@ async fn sync_linked_user_status<C: ConnectionTrait>(
     let Some(user_id) = user_id else {
         return Ok(());
     };
-    let activity_change =
-        linked_user_activity_change(previous_employee_status, employee_status)?;
+    let activity_change = linked_user_activity_change(previous_employee_status, employee_status)?;
     let found = user::Entity::find_by_id(user_id)
         .filter(user::Column::TenantId.eq(tenant_id))
         .filter(user::Column::IsDeleted.eq(false))
@@ -815,7 +870,9 @@ pub async fn list(
         }
     }
 
-    q.limit(limit).all(db).await.map_err(KabiPayError::from)
+    q.order_by_with_nulls(employee::Column::DateOfJoining,sea_orm::Order::Asc,sea_orm::sea_query::NullOrdering::Last)
+        .order_by_asc(employee::Column::EmployeeCode).order_by_asc(employee::Column::Id)
+        .limit(limit).all(db).await.map_err(KabiPayError::from)
 }
 
 /// Employees visible under the same data scope as [`list`], with a higher row cap for org-chart views.
@@ -914,11 +971,23 @@ async fn insert_login_user<C: ConnectionTrait>(
     validated_role_ids: Vec<Uuid>,
     employee_status: &str,
 ) -> KabiPayResult<Uuid> {
-    insert_login_user_with_id(db, tenant_id, Uuid::new_v4(), account, validated_role_ids, employee_status).await
+    insert_login_user_with_id(
+        db,
+        tenant_id,
+        Uuid::new_v4(),
+        account,
+        validated_role_ids,
+        employee_status,
+    )
+    .await
 }
 pub(crate) async fn insert_login_user_with_id<C: ConnectionTrait>(
-    db: &C, tenant_id: Uuid, id: Uuid, account: NewLoginAccount,
-    validated_role_ids: Vec<Uuid>, employee_status: &str,
+    db: &C,
+    tenant_id: Uuid,
+    id: Uuid,
+    account: NewLoginAccount,
+    validated_role_ids: Vec<Uuid>,
+    employee_status: &str,
 ) -> KabiPayResult<Uuid> {
     let username = normalize_username(&account.username)?;
     let email = normalize_email(account.email);
@@ -982,9 +1051,14 @@ pub async fn create<C: ConnectionTrait>(
 ) -> KabiPayResult<employee::Model> {
     create_with_id(db, tenant_id, Uuid::new_v4(), data).await
 }
-pub async fn create_with_id<C: ConnectionTrait>(db: &C, tenant_id: Uuid, id: Uuid, mut data: NewEmployee) -> KabiPayResult<employee::Model> {
+pub async fn create_with_id<C: ConnectionTrait>(
+    db: &C,
+    tenant_id: Uuid,
+    id: Uuid,
+    mut data: NewEmployee,
+) -> KabiPayResult<employee::Model> {
     data.status = canonical_employment_status(&data.status)?.to_owned();
-    validate_org_assignment(db,tenant_id,data.department_id,data.designation_id).await?;
+    validate_org_assignment(db, tenant_id, data.department_id, data.designation_id).await?;
     ensure_linked_user_role_integrity(db, tenant_id, data.user_id, &data.status).await?;
     if employee::Entity::find()
         .filter(employee::Column::TenantId.eq(tenant_id))
@@ -1000,7 +1074,7 @@ pub async fn create_with_id<C: ConnectionTrait>(db: &C, tenant_id: Uuid, id: Uui
     }
 
     if let Some(mgr) = data.reporting_manager_id {
-        assert_local_reporting_ownership(db,tenant_id).await?;
+        assert_local_reporting_ownership(db, tenant_id).await?;
         assert_valid_reporting_manager(db, tenant_id, id, mgr).await?;
     }
     let linked_user_id = data.user_id;
@@ -1078,7 +1152,6 @@ fn normalize_employee_identity_fields(patch: &mut EmployeePatch) -> KabiPayResul
                 "employeeCode must contain between 1 and 50 characters".into(),
             ));
         }
-        *code = trimmed.to_owned();
     }
     Ok(())
 }
@@ -1096,6 +1169,16 @@ pub async fn create_with_login(
 pub async fn create_with_login_in_transaction(
     txn: &sea_orm::DatabaseTransaction,
     tenant_id: Uuid,
+    data: NewEmployee,
+    account: NewLoginAccount,
+) -> KabiPayResult<employee::Model> {
+    create_with_login_and_id_in_transaction(txn, tenant_id, Uuid::new_v4(), data, account).await
+}
+
+pub(crate) async fn create_with_login_and_id_in_transaction(
+    txn: &sea_orm::DatabaseTransaction,
+    tenant_id: Uuid,
+    employee_id: Uuid,
     mut data: NewEmployee,
     account: NewLoginAccount,
 ) -> KabiPayResult<employee::Model> {
@@ -1108,16 +1191,10 @@ pub async fn create_with_login_in_transaction(
     data.status = canonical_employment_status(&data.status)?.to_owned();
     let validated_role_ids =
         rbac_admin_service::validated_active_role_ids(txn, tenant_id, &account.role_ids).await?;
-    let user_id = insert_login_user(
-        txn,
-        tenant_id,
-        account,
-        validated_role_ids,
-        &data.status,
-    )
-    .await?;
+    let user_id =
+        insert_login_user(txn, tenant_id, account, validated_role_ids, &data.status).await?;
     data.user_id = Some(user_id);
-    let created = create(txn, tenant_id, data).await?;
+    let created = create_with_id(txn, tenant_id, employee_id, data).await?;
     Ok(created)
 }
 
@@ -1179,7 +1256,10 @@ pub async fn reset_linked_user_password(
 }
 
 async fn reset_linked_user_password_in_transaction(
-    txn: &sea_orm::DatabaseTransaction, tenant_id: Uuid, employee_id: Uuid, password_hash: String,
+    txn: &sea_orm::DatabaseTransaction,
+    tenant_id: Uuid,
+    employee_id: Uuid,
+    password_hash: String,
 ) -> KabiPayResult<()> {
     let employee = find_by_id(txn, tenant_id, employee_id)
         .await?
@@ -1211,41 +1291,104 @@ async fn reset_linked_user_password_in_transaction(
     Ok(())
 }
 
-pub async fn update(db: &DatabaseConnection, tenant_id: Uuid, employee_id: Uuid, patch: EmployeePatch) -> KabiPayResult<employee::Model> {
-    update_for_actor(db,tenant_id,employee_id,patch,None).await
+pub async fn update(
+    db: &DatabaseConnection,
+    tenant_id: Uuid,
+    employee_id: Uuid,
+    patch: EmployeePatch,
+) -> KabiPayResult<employee::Model> {
+    update_for_actor(db, tenant_id, employee_id, patch, None).await
 }
-pub async fn update_for_actor(db: &DatabaseConnection, tenant_id: Uuid, employee_id: Uuid, mut patch: EmployeePatch, actor: Option<Uuid>) -> KabiPayResult<employee::Model> {
+pub async fn update_for_actor(
+    db: &DatabaseConnection,
+    tenant_id: Uuid,
+    employee_id: Uuid,
+    mut patch: EmployeePatch,
+    actor: Option<Uuid>,
+) -> KabiPayResult<employee::Model> {
     normalize_employee_identity_fields(&mut patch)?;
-    if let Some(status) = &patch.status { canonical_employment_status(status)?; }
+    if let Some(status) = &patch.status {
+        canonical_employment_status(status)?;
+    }
     let txn = db.begin().await?;
-    let result = update_in_transaction(&txn, tenant_id, employee_id, patch, &actor.into_iter().collect::<Vec<_>>()).await?;
+    if let Some(user_id) = actor {
+        let identity =
+            serde_json::json!({ "kind":"LOCAL_USER", "local_user_id":user_id }).to_string();
+        txn.execute(kabipay_organization_tenant::statement(
+            "SELECT set_config('kabipay.employee_actor',$1,true)",
+            vec![identity.into()],
+        ))
+        .await?;
+    }
+    let result = update_in_transaction(
+        &txn,
+        tenant_id,
+        employee_id,
+        patch,
+        &actor.into_iter().collect::<Vec<_>>(),
+    )
+    .await?;
     txn.commit().await?;
     Ok(result)
 }
-pub async fn update_in_transaction(txn: &sea_orm::DatabaseTransaction, tenant_id: Uuid, employee_id: Uuid, mut patch: EmployeePatch, actor_target_user_ids: &[Uuid]) -> KabiPayResult<employee::Model> {
+pub async fn update_in_transaction(
+    txn: &sea_orm::DatabaseTransaction,
+    tenant_id: Uuid,
+    employee_id: Uuid,
+    mut patch: EmployeePatch,
+    actor_target_user_ids: &[Uuid],
+) -> KabiPayResult<employee::Model> {
     normalize_employee_identity_fields(&mut patch)?;
     if let Some(status) = patch.status.as_mut() {
         *status = canonical_employment_status(status)?.to_owned();
     }
-    validate_org_assignment(txn,tenant_id,patch.department_id,patch.designation_id).await?;
-    txn.execute(kabipay_organization_tenant::statement("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",vec![format!("company-account-admin:{tenant_id}").into()])).await?;
+    txn.execute(kabipay_organization_tenant::statement(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+        vec![format!("company-account-admin:{tenant_id}").into()],
+    ))
+    .await?;
+    validate_org_assignment(txn, tenant_id, patch.department_id, patch.designation_id).await?;
     let existing = find_by_id(txn, tenant_id, employee_id)
         .await?
         .ok_or_else(|| KabiPayError::NotFound {
             entity: "employee",
             id: employee_id.to_string(),
         })?;
-    if patch.status.as_deref().is_some_and(|s| !employee_status_allows_login(s)) {
-        if let Some(user) = existing.user_id { rbac_admin_service::guard_account_change(txn,tenant_id,user,actor_target_user_ids.contains(&user),None,Some(false)).await?; }
+    if patch
+        .status
+        .as_deref()
+        .is_some_and(|s| !employee_status_allows_login(s))
+    {
+        if let Some(user) = existing.user_id {
+            rbac_admin_service::guard_account_change(
+                txn,
+                tenant_id,
+                user,
+                actor_target_user_ids.contains(&user),
+                None,
+                Some(false),
+            )
+            .await?;
+        }
     }
+    if patch.employee_code.as_deref().is_some_and(|code| code != existing.employee_code) {
+        return Err(KabiPayError::BusinessRule {
+            code: "EMPLOYEE_CODE_IMMUTABLE",
+            message: "employee codes are allocated at creation and cannot be changed".into(),
+        });
+    }
+    // Preserve historical spelling even when old clients resend the current value.
+    patch.employee_code = None;
     let previous_status = existing.status.clone();
     let mut final_user_id = existing.user_id;
     if let Some(v) = patch.user_id {
         final_user_id = Some(v);
     }
 
-    if let Some(manager)=patch.reporting_manager_id {
-        if manager != existing.reporting_manager_id {assert_local_reporting_ownership(txn,tenant_id).await?;}
+    if let Some(manager) = patch.reporting_manager_id {
+        if manager != existing.reporting_manager_id {
+            assert_local_reporting_ownership(txn, tenant_id).await?;
+        }
     }
     let mut final_status = existing.status.clone();
     let mut am: employee::ActiveModel = existing.into();
@@ -1286,9 +1429,9 @@ pub async fn update_in_transaction(txn: &sea_orm::DatabaseTransaction, tenant_id
         am.status = Set(v);
     }
     let linked_user_email = patch.linked_user_email;
-    am.user_id = Set(final_user_id);
+    set_explicit_user_id(&mut am, patch.user_id);
     am.updated_at = Set(Utc::now());
-    am.update(txn).await.map_err(map_employee_db_error)?;
+    am.update(txn).await.map_err(probation_fact_update_error)?;
     if let Some(email) = linked_user_email {
         update_linked_user_email(txn, tenant_id, final_user_id, Some(email)).await?;
     }
@@ -1306,9 +1449,14 @@ pub async fn update_in_transaction(txn: &sea_orm::DatabaseTransaction, tenant_id
     Ok(updated)
 }
 
-async fn validate_org_assignment<C:ConnectionTrait>(db:&C,tenant:Uuid,department:Option<Uuid>,designation:Option<Uuid>)->KabiPayResult<()> {
-    for (table,id) in [("department",department),("designation",designation)] {
-        if let Some(id)=id {
+async fn validate_org_assignment<C: ConnectionTrait>(
+    db: &C,
+    tenant: Uuid,
+    department: Option<Uuid>,
+    designation: Option<Uuid>,
+) -> KabiPayResult<()> {
+    for (table, id) in [("department", department), ("designation", designation)] {
+        if let Some(id) = id {
             if db.query_one(kabipay_organization_tenant::statement(&format!("SELECT id FROM {table} WHERE tenant_id=$1 AND id=$2 AND NOT is_deleted FOR SHARE"),vec![tenant.into(),id.into()])).await?.is_none(){return Err(KabiPayError::NotFound{entity:table,id:id.to_string()});}
         }
     }

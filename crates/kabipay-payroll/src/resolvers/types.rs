@@ -17,9 +17,20 @@ pub struct PayrollUnpaidLeavePolicy {
     pub day_divisor: Option<String>,
     pub treatment: Option<String>,
 }
-impl From<kabipay_db_entities::tenant::d0077_unpaid_leave_payroll::payroll_unpaid_leave_policy::Model> for PayrollUnpaidLeavePolicy {
-    fn from(m: kabipay_db_entities::tenant::d0077_unpaid_leave_payroll::payroll_unpaid_leave_policy::Model) -> Self {
-        Self { enabled: m.enabled, basic_component_code: m.basic_component_code, day_divisor: m.day_divisor.map(|v| v.to_string()), treatment: m.treatment }
+impl
+    From<
+        kabipay_db_entities::tenant::d0077_unpaid_leave_payroll::payroll_unpaid_leave_policy::Model,
+    > for PayrollUnpaidLeavePolicy
+{
+    fn from(
+        m: kabipay_db_entities::tenant::d0077_unpaid_leave_payroll::payroll_unpaid_leave_policy::Model,
+    ) -> Self {
+        Self {
+            enabled: m.enabled,
+            basic_component_code: m.basic_component_code,
+            day_divisor: m.day_divisor.map(|v| v.to_string()),
+            treatment: m.treatment,
+        }
     }
 }
 
@@ -32,17 +43,28 @@ pub struct PayslipUnpaidLeave {
     pub amount: String,
     pub treatment: String,
 }
-impl From<kabipay_db_entities::tenant::d0077_unpaid_leave_payroll::payslip_unpaid_leave::Model> for PayslipUnpaidLeave {
-    fn from(m: kabipay_db_entities::tenant::d0077_unpaid_leave_payroll::payslip_unpaid_leave::Model) -> Self {
-        Self { basic_component_code: m.basic_component_code, basic_amount: m.basic_amount.to_string(), day_divisor: m.day_divisor.to_string(), unpaid_days: m.unpaid_days.to_string(), amount: m.amount.to_string(), treatment: m.treatment }
+impl From<kabipay_db_entities::tenant::d0077_unpaid_leave_payroll::payslip_unpaid_leave::Model>
+    for PayslipUnpaidLeave
+{
+    fn from(
+        m: kabipay_db_entities::tenant::d0077_unpaid_leave_payroll::payslip_unpaid_leave::Model,
+    ) -> Self {
+        Self {
+            basic_component_code: m.basic_component_code,
+            basic_amount: m.basic_amount.to_string(),
+            day_divisor: m.day_divisor.to_string(),
+            unpaid_days: m.unpaid_days.to_string(),
+            amount: m.amount.to_string(),
+            treatment: m.treatment,
+        }
     }
 }
-use kabipay_db_entities::tenant::d0035_payroll_arrear::payroll_arrear;
 use chrono::{DateTime, NaiveDate, Utc};
 use kabipay_db_entities::tenant::d0012_payroll::{
     employee_salary_structure, payroll_compliance_setting, payroll_cycle, payslip,
     payslip_component, salary_component, salary_structure, salary_structure_component,
 };
+use kabipay_db_entities::tenant::d0035_payroll_arrear::payroll_arrear;
 
 #[derive(SimpleObject, Clone, Debug)]
 #[graphql(name = "SalaryComponent")]
@@ -94,7 +116,10 @@ pub struct SalaryStructureComponentDto {
 }
 
 impl SalaryStructureComponentDto {
-    pub fn from_parts(m: salary_structure_component::Model, component: salary_component::Model) -> Self {
+    pub fn from_parts(
+        m: salary_structure_component::Model,
+        component: salary_component::Model,
+    ) -> Self {
         Self {
             id: ID(m.id.to_string()),
             salary_component_id: ID(m.salary_component_id.to_string()),
@@ -125,7 +150,10 @@ pub struct SalaryStructureDto {
 }
 
 impl SalaryStructureDto {
-    pub fn from_head(m: salary_structure::Model, components: Vec<SalaryStructureComponentDto>) -> Self {
+    pub fn from_head(
+        m: salary_structure::Model,
+        components: Vec<SalaryStructureComponentDto>,
+    ) -> Self {
         Self {
             id: ID(m.id.to_string()),
             tenant_id: ID(m.tenant_id.to_string()),
@@ -183,7 +211,7 @@ pub struct SalaryBreakupLineDto {
 #[derive(SimpleObject, Clone, Debug)]
 #[graphql(name = "SalaryBreakupPreview")]
 pub struct SalaryBreakupPreviewDto {
-    pub financials:Option<async_graphql::Json<serde_json::Value>>,
+    pub financials: Option<async_graphql::Json<serde_json::Value>>,
     pub employee_id: ID,
     pub employee_salary_structure_id: Option<ID>,
     pub annual_ctc: String,
@@ -339,9 +367,7 @@ impl From<payroll_arrear::Model> for PayrollArrearDto {
             amount: m.amount.to_string(),
             reason: m.reason,
             status: m.status,
-            applied_payroll_cycle_id: m
-                .applied_payroll_cycle_id
-                .map(|u| ID(u.to_string())),
+            applied_payroll_cycle_id: m.applied_payroll_cycle_id.map(|u| ID(u.to_string())),
             created_at: m.created_at,
             updated_at: m.updated_at,
         }
@@ -388,9 +414,7 @@ impl From<payroll_compliance_setting::Model> for PayrollComplianceSettingDto {
             arrear_salary_component_code: m.arrear_salary_component_code,
             payslip_header_title: m.payslip_header_title,
             payslip_company_address: m.payslip_company_address,
-            payslip_logo_file_storage_id: m
-                .payslip_logo_file_storage_id
-                .map(|u| ID(u.to_string())),
+            payslip_logo_file_storage_id: m.payslip_logo_file_storage_id.map(|u| ID(u.to_string())),
         }
     }
 }
@@ -413,7 +437,7 @@ pub struct UpsertPayrollComplianceSettingInput {
 pub struct UpsertSalaryComponentInput {
     pub id: Option<ID>,
     pub name: String,
-    pub code: String,
+    pub code: Option<String>,
     pub component_type: String,
     pub is_taxable: bool,
     pub is_fixed: bool,

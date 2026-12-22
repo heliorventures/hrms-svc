@@ -36,7 +36,7 @@ fn inventory_runs_before_company_or_database_configuration_and_redacts_invalid_p
             String::from_utf8_lossy(&output.stderr)
         );
         let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(value["jobs"].as_array().unwrap().len(), 9);
+        assert_eq!(value["jobs"].as_array().unwrap().len(), 12);
         assert_eq!(value["timezone"], "UTC");
         assert!(!String::from_utf8_lossy(&output.stdout).contains("synthetic-secret"));
         let policy = directory.join("owner-policy.json");

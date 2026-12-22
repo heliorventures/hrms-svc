@@ -36,6 +36,10 @@ impl ProxyDatabaseTrait for MetadataProxy {
 }
 
 pub(crate) async fn ops(tenant: Uuid, enabled: bool) -> DatabaseConnection {
+    ops_with_payroll(tenant, enabled, false).await
+}
+
+async fn ops_with_payroll(tenant: Uuid, enabled: bool, payroll: bool) -> DatabaseConnection {
     let now = chrono::Utc::now();
     let mut fields = BTreeMap::from([
         ("id".into(), tenant.into()),
@@ -67,7 +71,7 @@ pub(crate) async fn ops(tenant: Uuid, enabled: bool) -> DatabaseConnection {
     }
     fields.insert("currency".into(), "INR".into());
     fields.insert("timezone".into(), "Asia/Kolkata".into());
-    let modules = if enabled {
+    let mut modules = if enabled {
         vec![ProxyRow::new(BTreeMap::from([
             ("id".into(), Uuid::new_v4().into()),
             ("code".into(), "LOANS".into()),
@@ -83,6 +87,20 @@ pub(crate) async fn ops(tenant: Uuid, enabled: bool) -> DatabaseConnection {
     } else {
         vec![]
     };
+    if payroll {
+        modules.push(ProxyRow::new(BTreeMap::from([
+            ("id".into(), Uuid::new_v4().into()),
+            ("code".into(), "PAYROLL".into()),
+            ("name".into(), "Payroll".into()),
+            ("is_active".into(), true.into()),
+            ("is_core".into(), true.into()),
+            ("display_order".into(), 0i32.into()),
+            ("category".into(), Option::<String>::None.into()),
+            ("description".into(), Option::<String>::None.into()),
+            ("created_at".into(), now.into()),
+            ("updated_at".into(), now.into()),
+        ])));
+    }
     let proxy = MetadataProxy(Mutex::new(VecDeque::from([
         ("\"tenant\"", vec![ProxyRow::new(fields)]),
         ("\"tenant_subscription\"", vec![]),
@@ -118,6 +136,12 @@ pub(crate) fn claims(tenant: Uuid) -> ClientClaims {
 
 pub(crate) async fn metadata(tenant: Uuid, enabled: bool) -> Entitlements {
     Entitlements::load(&ops(tenant, enabled).await, tenant)
+        .await
+        .unwrap()
+}
+
+pub(crate) async fn payroll_metadata(tenant: Uuid) -> Entitlements {
+    Entitlements::load(&ops_with_payroll(tenant, false, true).await, tenant)
         .await
         .unwrap()
 }

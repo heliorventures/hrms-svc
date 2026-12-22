@@ -26,6 +26,7 @@ pub async fn actions<C: ConnectionTrait>(
 ) -> Result<Vec<PlannedAction>> {
     let readiness = crate::validation::validate(package);
     let mut result = Vec::new();
+    let mut override_authorized = None;
     if let (Some(value), Some(first)) = (&package.company_payroll_policy, package.employees.first())
     {
         let valid = serde_json::from_value::<
@@ -87,6 +88,32 @@ pub async fn actions<C: ConnectionTrait>(
         } else {
             "CREATE"
         };
+        if matches!(core_action, "CREATE" | "CREATE_AFTER_RESET") && options.probation_import_mode.is_none() {
+            anyhow::bail!("PROBATION_IMPORT_MODE_REQUIRED");
+        }
+        if matches!(core_action, "CREATE" | "CREATE_AFTER_RESET")
+            && options.probation_import_mode.as_deref() == Some("NEW_HIRE")
+        {
+            let reason = options.new_hire_code_override_reason.as_deref();
+            kabipay_employee::services::employee_code_service::validate_reason(reason)
+                .map_err(|_| anyhow::anyhow!("NEW_HIRE_CODE_OVERRIDE_REASON_REQUIRED: supply a reason of 1-1000 characters"))?;
+            let allowed = if let Some(allowed) = override_authorized {
+                allowed
+            } else {
+                let row = db.query_one(Statement::from_sql_and_values(DbBackend::Postgres,
+                    "SELECT EXISTS(SELECT 1 FROM \"user\" u JOIN user_role ur ON ur.user_id=u.id JOIN role r ON r.id=ur.role_id AND r.tenant_id=$1 AND NOT r.is_deleted JOIN role_permission rp ON rp.role_id=r.id JOIN permission p ON p.id=rp.permission_id AND p.resource='employee' AND p.action='code_override' JOIN permission_scope ps ON ps.role_id=r.id AND ps.tenant_id=$1 AND ps.resource=p.resource AND ps.action=p.action AND ps.scope_type='ALL' WHERE u.id=$2 AND u.tenant_id=$1 AND u.is_active AND NOT u.is_deleted AND NOT u.must_change_password) AS allowed",
+                    [options.tenant_id.into(), options.actor_id.into()])).await?;
+                let allowed = row.map(|r| r.try_get::<bool>("", "allowed")).transpose()?.unwrap_or(false);
+                override_authorized = Some(allowed);
+                allowed
+            };
+            if !allowed {
+                anyhow::bail!("NEW_HIRE_CODE_OVERRIDE_PERMISSION_REQUIRED: current employee:code_override ALL is required");
+            }
+            kabipay_employee::services::employee_code_service::validate_override(
+                row.employee.code.as_deref(), reason, true,
+            )?;
+        }
         let core_code = if ambiguous {
             "EMPLOYEE_IDENTITY_REVIEW_REQUIRED"
         } else if blocked {

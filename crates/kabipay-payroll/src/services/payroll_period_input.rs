@@ -14,6 +14,15 @@ use uuid::Uuid;
 #[path = "payroll_period_input_tests.rs"]
 mod tests;
 
+/// Human source corrections require their own reason; automatic preparation has no manual edit.
+pub fn validate_correction_reason(input: &PeriodInput) -> KabiPayResult<()> {
+    let length = input.correction_reason.as_deref().unwrap_or_default().trim().chars().count();
+    if !(5..=2000).contains(&length) {
+        return Err(KabiPayError::Validation("enter a correction reason between 5 and 2000 characters".into()));
+    }
+    Ok(())
+}
+
 pub async fn find<C: ConnectionTrait>(
     db: &C,
     tenant: Uuid,
@@ -43,6 +52,7 @@ pub async fn save_with_actor(
     expected_revision: Option<i32>,
 ) -> KabiPayResult<payroll_period_input::Model> {
     if tenant.is_nil() || actor.is_some() == principal.is_some() {return Err(KabiPayError::Unauthorised);}
+    kabipay_payables::lock_authority(db,tenant).await?;
     db.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT hrms_lock_payroll_period_input_v1($1)",

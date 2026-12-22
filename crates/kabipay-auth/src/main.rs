@@ -35,7 +35,6 @@ mod handlers;
 use kabipay_auth::{organization_identity,account_eligibility,jwt,state};
 mod password_tasks;
 mod request_metrics;
-use kabipay_auth::rbac;
 mod tokens;
 
 use state::AppState;
@@ -97,6 +96,11 @@ async fn main() -> anyhow::Result<()> {
         // Client plane
         let client_routes = Router::new()
             .route(
+                "/auth/client/session-policy",
+                get(kabipay_auth::session_policy::handlers::get)
+                    .put(kabipay_auth::session_policy::handlers::put),
+            )
+            .route(
                 "/auth/client/tenants/:slug",
                 get(handlers::resolve_client_tenant),
             )
@@ -115,6 +119,7 @@ async fn main() -> anyhow::Result<()> {
             )
             .route("/auth/client/mfa", post(handlers::client_mfa))
             .route("/auth/client/refresh", post(handlers::client_refresh))
+            .route("/auth/client/activity", post(handlers::client_activity))
             .route("/auth/client/logout", post(handlers::client_logout))
             .route(
                 "/auth/client/change-password",

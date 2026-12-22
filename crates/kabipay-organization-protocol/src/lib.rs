@@ -114,8 +114,8 @@ impl OrganizationOperation {
             Self::SeparationReject => "onboarding:manage",
             Self::SeparationCancelApproval => "onboarding:manage",
             Self::ClearanceUpdate => "onboarding:manage",
-            Self::PayrollJobList => "payroll:manage",
-            Self::PayrollJobDetail => "payroll:manage",
+            Self::PayrollJobList => "payroll:read",
+            Self::PayrollJobDetail => "payroll:read",
             Self::PayrollJobCancelBeforeExecution => "payroll:manage",
             Self::InstallMembership => "organization:manage",
             Self::InstallGrant => "organization:delegate",
@@ -124,10 +124,9 @@ impl OrganizationOperation {
             Self::FeedbackCreate => "feedback:write",
             Self::ReviewDetail | Self::ReviewSubmit => "performance:evaluate",
             Self::TimesheetDetail | Self::TimesheetDecision => "timesheet:approve",
-            Self::PayrollList
-            | Self::PayrollDetail
-            | Self::PayrollDraft
-            | Self::PayrollFinalize => "payroll:manage",
+            Self::PayrollList | Self::PayrollDetail => "payroll:read",
+            Self::PayrollDraft => "payroll:prepare",
+            Self::PayrollFinalize => "payroll:generate",
             Self::ReadReceipt | Self::CancelCommand => "organization_command:read",
         }
     }
@@ -467,9 +466,34 @@ pub struct PayrollJobAuthorizationResponse {
     pub nonce: Uuid,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PayrollReviewIdentityRequest {
+    pub tenant_id: Uuid,
+    pub principal_id: Uuid,
+    pub checker_user_id: Uuid,
+    pub nonce: Uuid,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PayrollReviewIdentityResponse {
+    pub tenant_id: Uuid,
+    pub principal_id: Uuid,
+    pub checker_user_id: Uuid,
+    pub nonce: Uuid,
+    pub same_identity: bool,
+}
+
 #[cfg(test)]
 mod operation_gap_tests {
     use super::*;
+    #[test]
+    fn payroll_writes_require_exact_operation_capability() {
+        assert_eq!(OrganizationOperation::PayrollDraft.capability(), "payroll:prepare");
+        assert_eq!(OrganizationOperation::PayrollFinalize.capability(), "payroll:generate");
+        assert_eq!(OrganizationOperation::PayrollList.capability(), "payroll:read");
+        assert_eq!(OrganizationOperation::PayrollDetail.capability(), "payroll:read");
+    }
     #[test]
     fn administrative_and_job_operations_have_explicit_protected_routes() {
         for (code, service, capability, resource, read) in [
@@ -518,7 +542,7 @@ mod operation_gap_tests {
             (
                 "payroll_job_detail",
                 "kabipay-payroll",
-                "payroll:manage",
+                "payroll:read",
                 "payroll_job",
                 true,
             ),

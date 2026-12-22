@@ -17,6 +17,8 @@ pub struct FinancialInput {
     pub sources: Vec<ReviewedPayoutSource>,
     pub loan_decision: ExitFinancialDecision,
     pub legacy_review: Option<LegacyReview>,
+    #[serde(default)]
+    pub authoritative: Option<super::statement_model::Request>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -47,6 +49,8 @@ pub struct FinancialSnapshot {
     pub employee_payout: Decimal,
     #[serde(with = "kabipay_loans_domain::decimal_string")]
     pub residual_loan_receivable: Decimal,
+    #[serde(default)]
+    pub authoritative: Option<super::statement_model::Snapshot>,
 }
 
 impl FinancialSnapshot {
@@ -101,6 +105,7 @@ impl FinancialSnapshot {
             loan_recovered: recovered,
             employee_payout,
             residual_loan_receivable: residual,
+            authoritative: None,
         })
     }
 }

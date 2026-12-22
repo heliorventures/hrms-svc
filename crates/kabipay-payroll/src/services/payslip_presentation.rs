@@ -64,11 +64,11 @@ pub async fn load<C: ConnectionTrait>(
             KabiPayError::Validation("payslip component catalog is unresolved".into())
         })?;
         seen.insert(component.code.clone());
-        if component.visible {
+        if component.visible || super::canonical_components::COMPONENTS.iter().any(|(code, _)| *code == component.code) {
             display.push(PayslipDisplayLine {
                 id: line.id.to_string(),
                 code: component.code.clone(),
-                name: component.name.clone(),
+                name: canonical_name(&component.code).unwrap_or(&component.name).to_string(),
                 component_type: component.kind.clone(),
                 amount: line.amount.to_string(),
             });
@@ -100,6 +100,11 @@ pub async fn load<C: ConnectionTrait>(
         }
     }
     if let Some(value) = &mut statement {
+        for(code,key,kind)in[("REIMBURSEMENT","reimbursement_minor","REIMBURSEMENT"),("LATE_LWP_REFUND","lwp_refund_minor","ADJUSTMENT"),("LATE_LWP_RECOVERY","lwp_recovery_minor","SETTLEMENT"),("SALARY_ALREADY_PAID","already_paid_minor","SETTLEMENT"),("OVERPAYMENT_RECEIVABLE","overpayment_minor","BALANCE")]{if let Some(minor)=value["payables"][key].as_i64(){display.push(PayslipDisplayLine{id:format!("payables-{code}"),code:code.into(),name:code.replace('_'," "),component_type:kind.into(),amount:kabipay_payables::amount(minor).to_string()});}}
+        for (code, _) in super::canonical_components::COMPONENTS {
+            let amount = if code == "INCENTIVE" { value["incentive"].as_str() } else { value["components"][code].as_str() }.unwrap_or("0.00");
+            add_line(&mut display, &mut seen, &catalog, code, amount, "EARNING");
+        }
         if let Some(amount) = value["loans"]["total"].as_str() {
             display.push(PayslipDisplayLine {
                 id: "ledger-loan-recovery".into(),
@@ -160,19 +165,39 @@ fn add_line(
     let component = catalog
         .values()
         .find(|item| item.code == code && item.kind == kind);
-    let visible = component
+    let visible = canonical_name(code).is_some() || component
         .map(|item| item.visible)
         .unwrap_or(kind != "EMPLOYER_CONTRIBUTION");
     if visible {
         lines.push(PayslipDisplayLine {
             id: format!("summary-{code}"),
             code: code.into(),
-            name: component
-                .map(|item| item.name.clone())
-                .unwrap_or_else(|| code.replace('_', " ")),
+            name: canonical_name(code).map(str::to_string).or_else(|| component.map(|item| item.name.clone())).unwrap_or_else(|| code.replace('_', " ")),
             component_type: kind.into(),
             amount: amount.into(),
         });
     }
     seen.insert(code.into());
+}
+
+fn canonical_name(code: &str) -> Option<&'static str> {
+    super::canonical_components::COMPONENTS.iter().find_map(|(key, name)| (*key == code).then_some(*name))
+}
+
+#[cfg(test)]
+mod canonical_tests {
+    use super::*;
+    #[test]
+    fn canonical_zero_earnings_remain_visible_with_stable_names() {
+        let mut lines = Vec::new();
+        let mut seen = HashSet::new();
+        let mut catalog = HashMap::new();
+        for (code, name) in super::super::canonical_components::COMPONENTS {
+            catalog.insert(Uuid::new_v4(), Component { code: code.into(), name: "Old company label".into(), kind: "EARNING".into(), visible: false });
+            add_line(&mut lines, &mut seen, &catalog, code, "0.00", "EARNING");
+            assert!(lines.iter().any(|line| line.code == code && line.name == name && line.amount == "0.00"));
+            add_line(&mut lines, &mut seen, &catalog, code, "0.00", "EARNING");
+        }
+        assert_eq!(lines.len(), 3, "canonical rows must never be duplicated");
+    }
 }
